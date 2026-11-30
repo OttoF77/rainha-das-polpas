@@ -1,117 +1,57 @@
 import Image from "next/image";
 import { getAssetPath } from "@/lib/assets";
 
-export function Hero() {
+export function Hero({ onViewPrices, isAuthenticated }: { onViewPrices: () => void; isAuthenticated: boolean }) {
   return (
-    <section id="inicio" className="relative overflow-hidden bg-gradient-to-b from-amber-50/70 via-white to-emerald-50/40 pt-12 pb-20 lg:pt-20 lg:pb-28">
-      {/* Decorative background shapes */}
-      <div className="absolute top-0 right-0 -mr-20 -mt-20 w-96 h-96 rounded-full bg-harvest-gold/15 blur-3xl pointer-events-none" />
-      <div className="absolute bottom-0 left-0 -ml-20 -mb-20 w-96 h-96 rounded-full bg-fruit-salad/15 blur-3xl pointer-events-none" />
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-          {/* Text Content */}
-          <div className="lg:col-span-7 space-y-6 text-center lg:text-left">
-            {/* Pill Badge */}
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-100 text-emerald-900 text-xs sm:text-sm font-semibold tracking-wide">
-              <span className="w-2 h-2 rounded-full bg-fruit-salad animate-pulse" />
-              13 Sabores Oficiais da Região Nordeste
-            </div>
-
-            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold text-sysotto-navy-dark tracking-tight leading-[1.15]">
-              O sabor puro da fruta,{" "}
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-fruit-salad via-emerald-600 to-harvest-gold">
-                direto para sua casa.
-              </span>
-            </h1>
-
-            <p className="text-lg sm:text-xl text-sysotto-navy-light/80 max-w-2xl mx-auto lg:mx-0 leading-relaxed font-normal">
-              Polpas 100% naturais, sem conservantes e com o máximo de sabor e nutrientes.
-              Frutas rigorosamente selecionadas para levar saúde e praticidade para sua família.
+    <section className="border-b border-slate-200 bg-[linear-gradient(135deg,#fffbeb_0%,#fff_55%,#ecfdf5_100%)] py-7">
+      <div className="mx-auto grid max-w-7xl items-center gap-8 px-5 min-[1025px]:grid-cols-[1.25fr_.95fr]">
+        <div>
+          <p className="mb-3 inline-flex items-center gap-2 rounded-full bg-emerald-100 px-3 py-1.5 text-xs font-bold text-emerald-900">
+            <span className="size-2 rounded-full bg-fruit-salad" aria-hidden="true" />
+            13 Sabores Oficiais • Direto da Fábrica
+          </p>
+          <h1 className="mb-3 font-display text-[clamp(28px,3.6vw,42px)] leading-[1.12] font-extrabold text-sysotto-navy-dark">
+            Vitrine de Polpas{" "}
+            <span className="bg-linear-to-r from-fern-green via-emerald-700 to-amber-800 bg-clip-text text-transparent">100% Naturais</span>
+          </h1>
+          <p className="mb-4 max-w-[600px] text-base leading-relaxed text-store-secondary">
+            Frutas rigorosamente selecionadas, ultracongeladas e fracionadas em pacotes de 1 kg (10×100 g).
+            Monte seu pedido e acompanhe a entrega na sua conta.
+          </p>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-harvest-gold bg-white px-4 py-3 text-[13px]">
+            <p>
+              <span aria-hidden="true">{isAuthenticated ? "✓ " : "🔒 "}</span>
+              <strong>Preços por região.</strong>{" "}
+              {isAuthenticated
+                ? "Consulte a tabela com frete do seu estado no carrinho."
+                : "Entre ou cadastre-se para liberar a tabela com frete do seu estado."}
             </p>
-
-            {/* Badges checklist */}
-            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-4 pt-2">
-              <div className="flex items-center gap-2 text-sm font-medium text-sysotto-navy-dark bg-white/80 backdrop-blur-xs px-3 py-1.5 rounded-lg border border-gray-200/60 shadow-2xs">
-                <svg className="w-4 h-4 text-fruit-salad" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                </svg>
-                <span>Zero Açúcar Adicionado</span>
-              </div>
-              <div className="flex items-center gap-2 text-sm font-medium text-sysotto-navy-dark bg-white/80 backdrop-blur-xs px-3 py-1.5 rounded-lg border border-gray-200/60 shadow-2xs">
-                <svg className="w-4 h-4 text-fruit-salad" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                </svg>
-                <span>100% Natural Sem Conservantes</span>
-              </div>
-              <div className="flex items-center gap-2 text-sm font-medium text-sysotto-navy-dark bg-white/80 backdrop-blur-xs px-3 py-1.5 rounded-lg border border-gray-200/60 shadow-2xs">
-                <svg className="w-4 h-4 text-fruit-salad" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                </svg>
-                <span>Ricas em Fibras e Vitaminas</span>
-              </div>
-            </div>
-
-            {/* CTAs */}
-            <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4 pt-4">
-              <a
-                href="#produtos"
-                className="w-full sm:w-auto inline-flex items-center justify-center px-8 py-3.5 rounded-xl font-bold text-white bg-fruit-salad hover:bg-fern-green shadow-md hover:shadow-lg transition-all touch-target text-base focus:outline-hidden focus:ring-2 focus:ring-fruit-salad"
-              >
-                Ver Cardápio de Polpas
-              </a>
-              <a
-                href="https://wa.me/5588997099082?text=Ol%C3%A1!%20Gostaria%20de%20fazer%20um%20pedido%20pelo%20WhatsApp."
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl font-bold text-sysotto-navy-dark bg-white hover:bg-emerald-50/80 border border-emerald-300 shadow-xs hover:shadow-md transition-all touch-target text-base focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
-              >
-                <svg className="w-5 h-5 fill-whatsapp" viewBox="0 0 24 24">
-                  <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91C2.13 13.66 2.59 15.36 3.45 16.86L2.05 22L7.3 20.62C8.75 21.41 10.38 21.83 12.04 21.83C17.5 21.83 21.95 17.38 21.95 11.92C21.95 9.27 20.92 6.78 19.05 4.91C17.18 3.03 14.69 2 12.04 2M12.05 3.67C14.25 3.67 16.31 4.53 17.87 6.09C19.42 7.65 20.28 9.72 20.28 11.92C20.28 16.46 16.58 20.16 12.04 20.16C10.66 20.16 9.3 19.8 8.1 19.09L7.81 18.92L4.69 19.74L5.52 16.7L5.33 16.39C4.54 15.13 4.12 13.54 4.12 11.91C4.12 7.37 7.82 3.67 12.05 3.67Z" />
-                </svg>
-                <span>Pedir pelo WhatsApp</span>
-              </a>
-            </div>
-
-            {/* Direct Channel indicator */}
-            <p className="text-xs text-sysotto-navy-light/60 font-medium">
-              Atendimento exclusivo e pedidos rápidos: <strong className="text-sysotto-navy-dark">(88) 99709-9082</strong>
-            </p>
+            <button
+              type="button"
+              onClick={onViewPrices}
+              className="touch-target rounded-[10px] bg-sysotto-navy-dark px-3 text-xs font-bold text-white hover:bg-sysotto-navy-light"
+              aria-haspopup="dialog"
+            >
+              {isAuthenticated ? "Ver preços no carrinho" : "Entrar / Cadastrar"}
+            </button>
           </div>
-
-          {/* Visual Showcase */}
-          <div className="lg:col-span-5 relative">
-            <div className="relative mx-auto max-w-md lg:max-w-none">
-              <div className="relative rounded-3xl overflow-hidden shadow-2xl border-4 border-white aspect-4/3 bg-white">
-                <Image
-                  src={getAssetPath("/images/about_production.jpg")}
-                  alt="Seleção de frutas frescas e naturais Rainha das Polpas"
-                  fill
-                  sizes="(max-width: 768px) 100vw, 500px"
-                  className="object-cover"
-                  priority
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-                <div className="absolute bottom-4 left-4 right-4 text-white">
-                  <span className="inline-block bg-harvest-gold text-sysotto-navy-dark font-extrabold text-xs px-2.5 py-1 rounded-md mb-1 uppercase tracking-wider">
-                    Sabor e Saúde
-                  </span>
-                  <p className="text-sm font-medium text-white/95 leading-snug">
-                    Polpas puras pasteurizadas e ultracongeladas preservando sabor, cor e nutrientes.
-                  </p>
-                </div>
-              </div>
-
-              {/* Floating highlight card */}
-              <div className="absolute -bottom-6 -left-6 bg-white rounded-2xl p-4 shadow-xl border border-gray-100 hidden sm:flex items-center gap-3">
-                <div className="w-12 h-12 rounded-xl bg-emerald-100 flex items-center justify-center text-fruit-salad font-black text-xl">
-                  13
-                </div>
-                <div>
-                  <h4 className="text-sm font-bold text-sysotto-navy-dark">Sabores Naturais</h4>
-                  <p className="text-xs text-sysotto-navy-light/70">Incluindo Mangaba e Seriguela</p>
-                </div>
-              </div>
+        </div>
+        <div className="relative">
+          <div className="relative aspect-4/3 overflow-hidden rounded-[22px] border-4 border-white shadow-lg">
+            <Image
+              src={getAssetPath("/images/storefront-hero.webp")}
+              alt="Embalagens de polpas cercadas por frutas tropicais frescas"
+              fill
+              sizes="(max-width: 1024px) 100vw, 45vw"
+              className="object-cover"
+              preload
+            />
+          </div>
+          <div className="absolute -bottom-3 -left-3 hidden items-center gap-2.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-lg min-[681px]:flex">
+            <strong className="grid size-[38px] place-items-center rounded-[10px] bg-emerald-100 text-lg text-fern-green">13</strong>
+            <div>
+              <p className="text-[13px] font-bold">Sabores Naturais</p>
+              <p className="text-[11px] text-store-secondary">Inclui Mangaba, Cajá e Seriguela</p>
             </div>
           </div>
         </div>

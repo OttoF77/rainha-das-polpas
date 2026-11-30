@@ -42,7 +42,7 @@ export function addCartItem(
       item === existing ? withQuantity(updated, Math.min(999, item.quantity + quantity)) : item
     );
   }
-  const price = overrideUnitPrice !== undefined ? overrideUnitPrice : product.precoUnitario;
+  const price = overrideUnitPrice;
   const unitPrice = price !== undefined && Number.isFinite(price) && price >= 0 ? price : undefined;
   const newItem: CartItem = {
     productId: product.id,
@@ -102,7 +102,9 @@ export function cartTotals(items: CartItem[]) {
   };
 }
 
-export function serializeCart(items: CartItem[]): string {
+type CartSelection = Pick<CartItem, "productId" | "quantity">;
+
+export function serializeCart(items: CartSelection[]): string {
   // Salva estritamente productId e quantity. Preços NUNCA são salvos no localStorage.
   return JSON.stringify({
     version: 1,
@@ -110,7 +112,7 @@ export function serializeCart(items: CartItem[]): string {
   });
 }
 
-export function deserializeCart(raw: string | null, products: Product[]): CartItem[] {
+export function readCartSelection(raw: string | null): CartSelection[] {
   try {
     const payload: unknown = JSON.parse(raw ?? "null");
     if (
@@ -123,24 +125,32 @@ export function deserializeCart(raw: string | null, products: Product[]): CartIt
     ) {
       return [];
     }
-    let items: CartItem[] = [];
+    const items = new Map<string, CartSelection>();
     for (const entry of payload.items) {
       if (
         !entry ||
         typeof entry !== "object" ||
         typeof entry.productId !== "string" ||
-        !validQuantity(entry.quantity)
+        !validQuantity(entry.quantity) ||
+        items.has(entry.productId)
       ) {
         continue;
       }
-      const product = products.find((p) => p.id === entry.productId);
-      // Persiste apenas identidade e quantidade. Preços virão da tabela regional na sessão do cliente.
-      if (product && !items.some((item) => item.productId === product.id)) {
-        items = addCartItem(items, product, entry.quantity);
-      }
+      items.set(entry.productId, { productId: entry.productId, quantity: entry.quantity });
     }
-    return items;
+    return [...items.values()];
   } catch {
     return [];
   }
+}
+
+
+export function deserializeCart(raw: string | null, products: Product[]): CartItem[] {
+  let items: CartItem[] = [];
+  const byId = new Map(products.map((product) => [product.id, product]));
+  for (const { productId, quantity } of readCartSelection(raw)) {
+    const product = byId.get(productId);
+    if (product) items = addCartItem(items, product, quantity);
+  }
+  return items;
 }

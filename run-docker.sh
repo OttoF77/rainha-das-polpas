@@ -88,7 +88,6 @@ FRONTEND_PORT_VALUE="${FRONTEND_PORT:-3005}"
 BASE_PATH_VALUE="${NEXT_PUBLIC_BASE_PATH:-}"
 SYSOTTO_NETWORK_VALUE="${SYSOTTO_DOCKER_NETWORK:-sysotto_sysotto-network}"
 SYSOTTO_API_UPSTREAM_VALUE="${SYSOTTO_API_UPSTREAM:-http://sysotto-backend:5036}"
-SYSOTTO_API_URL_VALUE="${NEXT_PUBLIC_SYSOTTO_API_URL:-/sysotto-api}"
 
 if [[ -f ".env" ]]; then
     read_env() {
@@ -98,7 +97,6 @@ if [[ -f ".env" ]]; then
     env_base_path="$(read_env NEXT_PUBLIC_BASE_PATH)"
     env_network="$(read_env SYSOTTO_DOCKER_NETWORK)"
     env_upstream="$(read_env SYSOTTO_API_UPSTREAM)"
-    env_api_url="$(read_env NEXT_PUBLIC_SYSOTTO_API_URL)"
 
     [[ -n "$env_port" ]] && FRONTEND_PORT_VALUE="$env_port"
     if [[ -n "$env_base_path" ]]; then
@@ -107,7 +105,6 @@ if [[ -f ".env" ]]; then
     fi
     [[ -n "$env_network" ]] && SYSOTTO_NETWORK_VALUE="$env_network"
     [[ -n "$env_upstream" ]] && SYSOTTO_API_UPSTREAM_VALUE="$env_upstream"
-    [[ -n "$env_api_url" ]] && SYSOTTO_API_URL_VALUE="$env_api_url"
 fi
 
 COMPOSE_FILES=(-f docker-compose.yml)
@@ -153,7 +150,7 @@ echo "🌐 URL de acesso:"
 echo "   Frontend Rainha das Polpas: http://localhost:${FRONTEND_PORT_VALUE}${BASE_PATH_VALUE}/"
 if [[ "$STANDALONE" == "false" ]]; then
     echo "   Rede Sysotto conectada:     ${SYSOTTO_NETWORK_VALUE}"
-    echo "   API Sysotto (client/proxy): ${SYSOTTO_API_URL_VALUE} -> ${SYSOTTO_API_UPSTREAM_VALUE}"
+    echo "   API Sysotto (servidor):     ${SYSOTTO_API_UPSTREAM_VALUE}"
 else
     echo "   Modo isolado (--standalone): sem conexão à rede externa da Sysotto"
 fi

@@ -1,0 +1,6 @@
+# Importar no bloco rainhadaspolpas.sysotto.com com o upstream Next.js.
+(rainha_das_polpas) {
+	reverse_proxy {args[0]} {
+		health_uri /healthz
+	}
+}

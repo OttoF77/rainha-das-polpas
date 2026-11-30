@@ -1,67 +1,50 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { PRODUCTS, Product } from "@/data/products";
+import { useState } from "react";
+import { type Product } from "@/data/products";
 import { ProductCard } from "./ProductCard";
 import { ProductDetailModal } from "./ProductDetailModal";
-import { ProductSearch } from "./ProductSearch";
-import { matchesProductName } from "@/lib/catalog";
-import { getCatalogProducts, getSysottoApiBaseUrl } from "@/services/sysotto-api";
+import { isRegionalProduct, matchesProductName } from "@/lib/catalog";
+import { useCart } from "@/hooks/useCart";
 
 interface ProductGridProps {
+  search?: string;
+  onClearSearch?: () => void;
+  onViewPrices?: () => void;
+  isAuthenticated?: boolean;
   onAddToCart?: (product: Product, quantity?: number) => void;
 }
 
-export function ProductGrid({ onAddToCart }: ProductGridProps) {
-  const [products, setProducts] = useState<Product[]>(PRODUCTS);
-  const [search, setSearch] = useState("");
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+export function ProductGrid({ search = "", onClearSearch, onViewPrices, isAuthenticated, onAddToCart }: ProductGridProps) {
+  const { products, items, refreshCatalog } = useCart();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const selectedProduct = products.find(({ id }) => id === selectedId);
   const [activeFilter, setActiveFilter] = useState<string>("todos");
 
-  useEffect(() => {
-    if (!getSysottoApiBaseUrl()) {
-      return;
-    }
-
-    let cancelled = false;
-    getCatalogProducts()
-      .then((remoteProducts) => {
-        if (!cancelled && Array.isArray(remoteProducts) && remoteProducts.length > 0) {
-          setProducts(remoteProducts);
-        }
-      })
-      .catch(() => {
-        // Fallback local já garantido em getCatalogProducts()
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  function remaining(product: Product) {
+    const inCart = items.find(({ productId }) => productId === product.id)?.quantity ?? 0;
+    return Math.max(0, Math.min(999, product.availableQuantity ?? 0) - inCart);
+  }
 
   const filterOptions = [
     { id: "todos", label: "Todos os 13 Sabores" },
-    { id: "vitamina-c", label: "Ricas em Vitamina C" },
     { id: "regional", label: "Típicas do Nordeste" },
+    { id: "vitamina-c", label: "Ricas em Vitamina C" },
+    { id: "cremosas", label: "Cremosas & Vitaminas" },
     { id: "digestivo", label: "Digestivas & Funcionais" },
   ];
 
   const filteredProducts = products.filter((product) => {
     if (!matchesProductName(product, search)) return false;
     if (activeFilter === "vitamina-c") {
-      return (
-        product.tags.includes("Rico em Vitamina C") ||
-        product.tags.includes("Super Vitamina C") ||
-        product.tags.includes("Rica em Vitamina C")
-      );
+      return product.tags.some((tag) => tag.includes("Vitamina C"));
     }
     if (activeFilter === "regional") {
-      return (
-        product.tags.includes("Regional") ||
-        product.tags.includes("Nordeste") ||
-        product.tags.includes("Tradição Nordestina") ||
-        product.tags.includes("Tesouro Regional")
-      );
+      return isRegionalProduct(product);
+    }
+    if (activeFilter === "cremosas") {
+      return product.tags.includes("Cremosa") || ["manga", "graviola", "goiaba", "morango"].includes(product.id);
     }
     if (activeFilter === "digestivo") {
       return (
@@ -75,53 +58,75 @@ export function ProductGrid({ onAddToCart }: ProductGridProps) {
   });
 
   return (
-    <section id="produtos" className="py-20 lg:py-28 bg-amber-50/20">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto space-y-4 mb-12">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-100 text-emerald-900 text-xs font-bold uppercase tracking-wider">
-            Catálogo Oficial de Frutas
-          </div>
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-sysotto-navy-dark tracking-tight">
-            Nossos Produtos
-          </h2>
-          <p className="text-base sm:text-lg text-sysotto-navy-light/80 leading-relaxed font-normal">
-            Conheça nossa linha completa de polpas 100% naturais ultracongeladas.
-            Pacotes de 1kg contendo 10 porções individuais de 100g, prontas para bater.
-          </p>
-
-          {/* Filter Pills */}
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-4" role="group" aria-label="Filtrar sabores">
+    <section id="produtos" aria-labelledby="catalog-title" className="pt-8 pb-14">
+      <div className="mx-auto max-w-7xl px-5">
+        <h2 id="catalog-title" className="sr-only">Catálogo de sabores</h2>
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar sabores por categoria">
             {filterOptions.map((filter) => (
               <button
                 key={filter.id}
                 type="button"
                 aria-pressed={activeFilter === filter.id}
                 onClick={() => setActiveFilter(filter.id)}
-                className={`px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all touch-target focus:outline-hidden focus:ring-2 focus:ring-fruit-salad ${
+                className={`touch-target rounded-full border px-3 text-xs font-semibold transition-colors sm:px-4 sm:text-sm ${
                   activeFilter === filter.id
-                    ? "bg-fruit-salad text-white shadow-xs"
-                    : "bg-white text-sysotto-navy-dark border border-gray-200 hover:bg-gray-50"
+                    ? "border-store-green bg-store-green text-white"
+                    : "border-slate-200 bg-white text-sysotto-navy-dark hover:bg-emerald-50"
                 }`}
               >
                 {filter.label}
               </button>
             ))}
           </div>
+          {products.some(({ availableQuantity }) => availableQuantity === undefined) && (
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={async () => {
+                setRefreshing(true);
+                try {
+                  await refreshCatalog();
+                } finally {
+                  setRefreshing(false);
+                }
+              }}
+              className="touch-target rounded-full border border-slate-200 bg-white px-3 text-xs font-semibold"
+            >
+              {refreshing ? "Consultando estoque…" : "Atualizar estoque"}
+            </button>
+          )}
+          <p role="status" className="text-sm font-medium text-store-secondary">
+            {filteredProducts.length === 1 ? "1 sabor encontrado" : `${filteredProducts.length} sabores encontrados`}
+          </p>
         </div>
 
-        <ProductSearch value={search} onChange={setSearch} />
-        <p role="status" className="text-sm my-4">{filteredProducts.length} sabores encontrados</p>
-        {filteredProducts.length === 0 && <p className="py-8 text-center">Nenhum sabor encontrado. Tente outro nome ou filtro.</p>}
+        {filteredProducts.length === 0 && (
+          <div className="rounded-2xl border border-emerald-100 bg-white p-6 text-center">
+            <p>Nenhum sabor encontrado. Tente outro nome ou filtro.</p>
+            <button
+              type="button"
+              className="touch-target mt-2 rounded-lg px-4 font-semibold text-emerald-900 underline underline-offset-4"
+              onClick={() => {
+                onClearSearch?.();
+                setActiveFilter("todos");
+              }}
+            >
+              Limpar busca e filtros
+            </button>
+          </div>
+        )}
 
-        {/* Grid of Products */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 sm:gap-8">
+        <div className="grid grid-cols-2 gap-3 min-[681px]:grid-cols-3 min-[681px]:gap-5 min-[1025px]:grid-cols-4">
           {filteredProducts.map((product) => (
             <ProductCard
               key={product.id}
               product={product}
-              onSelect={setSelectedProduct}
+              onSelect={({ id }) => setSelectedId(id)}
+              maxQuantity={remaining(product)}
               onAddToCart={onAddToCart}
+              onViewPrices={onViewPrices}
+              isAuthenticated={isAuthenticated}
             />
           ))}
         </div>
@@ -130,7 +135,8 @@ export function ProductGrid({ onAddToCart }: ProductGridProps) {
         {selectedProduct && <ProductDetailModal
           key={selectedProduct.id}
           product={selectedProduct}
-          onClose={() => setSelectedProduct(null)}
+          maxQuantity={remaining(selectedProduct)}
+          onClose={() => setSelectedId(null)}
           onAddToCart={onAddToCart}
         />}
       </div>

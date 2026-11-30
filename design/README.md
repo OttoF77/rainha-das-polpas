@@ -20,7 +20,7 @@ Especificação do Design System e Tokens visuais para o projeto **Rainha das Po
 
 - **Canal Único**: Telefone e WhatsApp exclusivos: `(88) 99709-9082` (link: `https://wa.me/5588997099082`).
 - **Copyright Obrigatório**: `"© 2026 Rainha das Polpas. Todos os direitos reservados. Desenvolvido por Sysotto Softwares"` apontando para `https://sysotto.com`.
-- **Zero Atacado**: Layout com foco em catálogo de varejo, praticidade domiciliar e conversão direta via WhatsApp.
+- **Vitrine sem Exposição Pública de Preços**: Layout focado nos 13 sabores, sem exibição pública de tabelas ou preços de atacado; valores regionais por UF aparecem exclusivamente no carrinho após login do comprador, com pagamento via PIX pós-entrega.
 - **Mobile-first**: Todos os botões e áreas clicáveis possuem altura mínima de `44px` (WCAG AAA).
 - **Sem Links Quebrados**: Não utilizar `href="#"`; usar âncoras reais de rolagem suave (`#inicio`, `#sobre`, `#produtos`, `#contato`).
 

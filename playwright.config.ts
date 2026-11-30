@@ -6,14 +6,25 @@ export default defineConfig({
   workers: 1,
   reporter: "list",
   use: {
-    baseURL: "http://127.0.0.1:3000",
+    baseURL: "http://127.0.0.1:3218",
     trace: "on-first-retry",
   },
-  webServer: {
-    command: "python3 -c \"from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler; import os; os.chdir('out'); ThreadingHTTPServer(('127.0.0.1', 3000), SimpleHTTPRequestHandler).serve_forever()\"",
-    port: 3000,
-    reuseExistingServer: true,
-  },
+  webServer: [
+    { command: "node --import tsx e2e/sysotto-fixture.ts", port: 3219 },
+    {
+      command: "npm run build -- --webpack && cp -R .next/static .next/standalone/.next/static && cp -R public .next/standalone/public && node .next/standalone/server.js",
+      timeout: 120_000,
+      port: 3218,
+      env: {
+        HOSTNAME: "127.0.0.1",
+        PORT: "3218",
+        SYSOTTO_API_UPSTREAM: "http://127.0.0.1:3219",
+        SYSOTTO_SITES_INDEXABLE: "true",
+        NEXT_PUBLIC_SITE_URL: "",
+        NEXT_PUBLIC_BASE_PATH: "",
+      },
+    },
+  ],
   projects: [
     {
       name: "Desktop Chrome",

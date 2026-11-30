@@ -148,7 +148,7 @@ test("3. Sucesso na consulta remota e merge compatível com IndustryCatalog_V1",
     // Metadados locais preservados
     assert.equal(mangaba.nomeCientifico, "Hancornia speciosa");
     assert.ok(mangaba.beneficios.length > 0);
-    assert.equal(mangaba.precoUnitario, 16.5);
+    assert.equal(Object.hasOwn(mangaba, "precoUnitario"), false);
 
     const abacaxi = products.find((p) => p.id === "abacaxi");
     assert.ok(abacaxi);
@@ -349,6 +349,7 @@ test("9. Compatibilidade com PublicLandingPageResponse (/api/v1/landing-pages/{s
                     {
                       productId: "mangaba",
                       name: "Polpa de Mangaba API",
+                      availableQuantity: 99,
                       description: "Sincronizada via Sysotto.Api",
                       unitOfMeasure: "Pacote 1kg (10x100g)",
                     },
@@ -372,6 +373,7 @@ test("9. Compatibilidade com PublicLandingPageResponse (/api/v1/landing-pages/{s
     assert.equal(products.length, 1);
     assert.equal(products[0].nome, "Polpa de Mangaba API");
     assert.equal(products[0].nomeCientifico, "Hancornia speciosa");
+    assert.equal(products[0].availableQuantity, undefined);
   } finally {
     process.env.NEXT_PUBLIC_SYSOTTO_API_URL = previousApiUrl;
   }

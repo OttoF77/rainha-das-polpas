@@ -21,11 +21,16 @@ test("Infraestrutura Docker local (Dockerfile, Compose, .dockerignore e run-dock
   const dockerfile = fs.readFileSync(dockerfilePath, "utf-8");
   assert.ok(dockerfile.includes("FROM node:22-slim AS builder"), "Dockerfile deve usar multi-stage com node:22-slim");
   assert.ok(dockerfile.includes("AS runner"), "Dockerfile deve possuir stage runner");
-  assert.ok(dockerfile.includes("USER nginx"), "Dockerfile deve rodar em usuário não-root");
+  assert.ok(dockerfile.includes("USER node"), "Dockerfile deve rodar em usuário não-root");
   assert.ok(dockerfile.includes("EXPOSE 3000"), "Dockerfile deve expor porta 3000");
-  assert.ok(dockerfile.includes("absolute_redirect off"), "Nginx deve preservar host/porta em redirecionamentos");
-  assert.ok(dockerfile.includes("/sysotto-api/"), "Nginx deve expor proxy reverso /sysotto-api/ para API Sysotto");
-  assert.ok(dockerfile.includes('proxy_set_header X-Tenant-Id ""'), "Proxy Nginx deve suprimir X-Tenant-Id");
+  assert.ok(dockerfile.includes("/app/.next/standalone"), "O contêiner executa o servidor Next.js");
+  assert.ok(dockerfile.includes('CMD ["node", "server.js"]'), "O contêiner inicia a loja e suas rotas autenticadas");
+
+  assert.match(dockerfile, /HEALTHCHECK[^\n]+\n[^\n]+\/healthz/);
+  assert.match(dockerfile, /ARG NEXT_PUBLIC_SITE_URL=https:\/\/rainhadaspolpas\.sysotto\.com/);
+  assert.ok(dockerfile.includes("org.opencontainers.image.version="), "Dockerfile deve declarar label OCI version");
+  assert.ok(dockerfile.includes("org.opencontainers.image.revision="), "Dockerfile deve declarar label OCI revision");
+  assert.ok(dockerfile.includes("SYSOTTO_SITES_INDEXABLE=false"), "Dockerfile deve manter fail-closed noindex por padrão");
 
   const compose = fs.readFileSync(composePath, "utf-8");
   assert.ok(compose.includes("rainha-das-polpas-web"), "Compose deve declarar serviço rainha-das-polpas-web");
@@ -33,7 +38,6 @@ test("Infraestrutura Docker local (Dockerfile, Compose, .dockerignore e run-dock
   assert.ok(compose.includes("NEXT_PUBLIC_SITE_URL"), "Compose deve suportar NEXT_PUBLIC_SITE_URL");
   assert.ok(compose.includes("NEXT_PUBLIC_BASE_PATH"), "Compose deve suportar NEXT_PUBLIC_BASE_PATH");
   assert.ok(compose.includes("NEXT_PUBLIC_SITE_SLUG"), "Compose deve suportar NEXT_PUBLIC_SITE_SLUG");
-  assert.ok(compose.includes("NEXT_PUBLIC_SYSOTTO_API_URL"), "Compose deve suportar NEXT_PUBLIC_SYSOTTO_API_URL");
   assert.ok(compose.includes("NEXT_PUBLIC_WHATSAPP_PHONE"), "Compose deve suportar NEXT_PUBLIC_WHATSAPP_PHONE");
   assert.ok(compose.includes("SYSOTTO_API_UPSTREAM"), "Compose deve configurar SYSOTTO_API_UPSTREAM");
   assert.ok(compose.includes("SYSOTTO_DOCKER_NETWORK:-sysotto_sysotto-network"), "Compose deve conectar na rede externa sysotto_sysotto-network");

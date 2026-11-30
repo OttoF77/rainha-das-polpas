@@ -5,9 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   WHATSAPP_PHONE,
-  WHATSAPP_NUMBER,
   WHATSAPP_DISPLAY,
-  WHATSAPP_DISPLAY_PHONE,
   MAX_WHATSAPP_MESSAGE_LENGTH,
   generateOrderProtocol,
   sanitizeWhatsAppMessage,
@@ -20,16 +18,11 @@ const rootDir = path.resolve(__dirname, "..");
 
 test("1. Constante e canal oficial exclusivo (88) 99709-9082", () => {
   assert.equal(WHATSAPP_PHONE, "5588997099082");
-  assert.equal(WHATSAPP_NUMBER, "5588997099082");
   assert.equal(WHATSAPP_DISPLAY, "(88) 99709-9082");
-  assert.equal(WHATSAPP_DISPLAY_PHONE, "(88) 99709-9082");
 
-  // Garante que o arquivo de módulo não possui outros números de telefone
-  const fileContent = fs.readFileSync(path.join(rootDir, "src/lib/whatsapp.ts"), "utf-8");
-  const phoneMatches = fileContent.match(/55\d{10,11}/g) || [];
-  for (const match of phoneMatches) {
-    assert.equal(match, "5588997099082", `Número inesperado encontrado no código: ${match}`);
-  }
+  const source = fs.readFileSync(path.join(rootDir, "src/lib/whatsapp.ts"), "utf-8");
+  assert.deepEqual(source.match(/55\d{10,11}/g), ["5588997099082"]);
+  assert.equal(buildWhatsAppUrl(), "https://wa.me/5588997099082");
 });
 
 test("2. Gerador de protocolo curto de atendimento", () => {
@@ -96,7 +89,7 @@ test("5. Bloco completo de dados opcionais do cliente", () => {
       name: "Maria Silva",
       deliveryMode: "Entrega",
       location: "Bairro Centro, Rua das Flores 123",
-      paymentMethod: "Pix",
+      paymentMethod: "PIX",
       notes: "Por favor, entregar após as 14h.",
     },
   };
@@ -107,7 +100,7 @@ test("5. Bloco completo de dados opcionais do cliente", () => {
   assert.ok(message.includes("Nome: Maria Silva"));
   assert.ok(message.includes("Modalidade: Entrega"));
   assert.ok(message.includes("Bairro/Endereço: Bairro Centro, Rua das Flores 123"));
-  assert.ok(message.includes("Forma de pagamento: Pix"));
+  assert.ok(message.includes("Forma de pagamento: PIX"));
   assert.ok(message.includes("Observações: Por favor, entregar após as 14h."));
 });
 
@@ -150,7 +143,7 @@ test("9. Contratos visuais e de acessibilidade do FloatingWhatsAppButton", () =>
   const content = fs.readFileSync(buttonFile, "utf-8");
 
   assert.ok(content.includes("motion-reduce:"), "Deve conter suporte a prefers-reduced-motion");
-  assert.ok(content.includes("WHATSAPP_PHONE"), "Deve importar canal canônico");
+  assert.ok(content.includes("buildWhatsAppUrl"), "Deve usar o gerador de links do canal canônico");
   assert.ok(content.includes("aria-label"), "Deve possuir atributo aria-label para acessibilidade");
   assert.ok(content.includes("target=\"_blank\""), "Deve abrir em nova aba");
   assert.ok(content.includes("rel=\"noopener noreferrer\""), "Deve usar rel seguro");
@@ -160,10 +153,11 @@ test("10. Contratos e elementos de pré-checkout do CartDrawer", () => {
   const drawerFile = path.join(rootDir, "src/components/CartDrawer.tsx");
   const content = fs.readFileSync(drawerFile, "utf-8");
 
-  assert.ok(content.includes("Finalizar Pedido no WhatsApp"), "Deve conter botão primário de finalizar no WhatsApp");
-  assert.ok(content.includes("Copiar Pedido"), "Deve conter botão secundário de copiar pedido");
-  assert.ok(content.includes("navigator.clipboard"), "Deve utilizar clipboard API para fallback");
+  assert.ok(content.includes("Finalizar Pedido"), "Deve conter botão primário de finalizar");
+  assert.ok(content.includes("Copiar Resumo"), "Deve conter botão secundário de copiar pedido");
+  assert.ok(content.includes("navigator.clipboard"), "Deve utilizar clipboard API para copiar o resumo");
   assert.ok(content.includes("deliveryMode"), "Deve conter seletor de modalidade Entrega/Retirada");
-  assert.ok(content.includes("paymentMethod"), "Deve conter seletor de pagamento Pix/Cartão/Dinheiro");
+  assert.match(content, /paymentMethod: "PIX"/);
+  assert.doesNotMatch(content, /Cartão|Dinheiro|Simular cliente|Alternar p\//);
   assert.ok(content.includes("formatWhatsAppOrderMessage"), "Deve utilizar formatador canônico");
 });

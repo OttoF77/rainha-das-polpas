@@ -11,7 +11,6 @@ test("Contratos Normativos de UI e Guardrails (Footer, Navbar, Canal Único)", (
   const footerContent = fs.readFileSync(path.join(rootDir, "src/components/Footer.tsx"), "utf-8");
   const navbarContent = fs.readFileSync(path.join(rootDir, "src/components/Navbar.tsx"), "utf-8");
   const heroContent = fs.readFileSync(path.join(rootDir, "src/components/Hero.tsx"), "utf-8");
-  const waContent = fs.readFileSync(path.join(rootDir, "src/components/FloatingWhatsApp.tsx"), "utf-8");
 
   // 1. Copyright obrigatório e link da Sysotto
   const expectedCopyright = "© 2026 Rainha das Polpas. Todos os direitos reservados. Desenvolvido por";
@@ -28,13 +27,27 @@ test("Contratos Normativos de UI e Guardrails (Footer, Navbar, Canal Único)", (
     "Marca legada Delícia Natural deve ter sido totalmente eliminada"
   );
 
-  // 2. Canal Único (88) 99709-9082
-  const expectedPhone = "(88) 99709-9082";
-  const expectedWaNum = "5588997099082";
-  assert.ok(footerContent.includes(expectedPhone), "Footer deve exibir telefone (88) 99709-9082");
-  assert.ok(navbarContent.includes(expectedPhone), "Navbar deve exibir telefone (88) 99709-9082");
-  assert.ok(heroContent.includes(expectedPhone), "Hero deve exibir telefone (88) 99709-9082");
-  assert.ok(waContent.includes(expectedWaNum), "Botão flutuante deve apontar para 5588997099082");
+  const whatsappConsumers = [
+    "app/layout.tsx",
+    "components/CartDrawer.tsx",
+    "components/FloatingWhatsAppButton.tsx",
+    "components/Footer.tsx",
+    "components/CustomerAccountModal.tsx",
+    "components/Navbar.tsx",
+    "components/ProductCard.tsx",
+    "components/ProductDetailModal.tsx",
+  ];
+  for (const file of whatsappConsumers) {
+    const source = fs.readFileSync(path.join(rootDir, "src", file), "utf-8");
+    assert.match(source, /from "@\/lib\/whatsapp"/, file);
+  }
+
+  for (const directory of ["app", "components"]) {
+    for (const file of fs.readdirSync(path.join(rootDir, "src", directory)).filter((name) => /\.tsx?$/.test(name))) {
+      const source = fs.readFileSync(path.join(rootDir, "src", directory, file), "utf-8");
+      assert.doesNotMatch(source, /wa\.me\/|5588997099082|99709-9082/, file);
+    }
+  }
 
   // 3. Ausência de links href="#" vazios sem âncora
   const checkEmptyHrefs = (fileText, fileName) => {
@@ -55,4 +68,15 @@ test("Helper getAssetPath - Resolução de subpaths multi-origem", async () => {
   const assetsModulePath = path.join(rootDir, "src/lib/assets.ts");
   const content = fs.readFileSync(assetsModulePath, "utf-8");
   assert.ok(content.includes("NEXT_PUBLIC_BASE_PATH"), "Helper deve ler NEXT_PUBLIC_BASE_PATH");
+});
+
+
+test("SEO usa a URL canônica do domínio dedicado", () => {
+  const read = (file) => fs.readFileSync(path.join(rootDir, file), "utf-8");
+  assert.match(read("src/lib/site.ts"), /https:\/\/rainhadaspolpas\.sysotto\.com/);
+  for (const file of ["layout.tsx", "robots.ts", "sitemap.ts"]) {
+    assert.match(read(`src/app/${file}`), /from "@\/lib\/site"/);
+  }
+  assert.match(read(".env.example"), /^NEXT_PUBLIC_BASE_PATH=""$/m);
+  assert.match(read(".github/workflows/deploy-pages.yml"), /NEXT_PUBLIC_BASE_PATH: ""/);
 });

@@ -23,6 +23,7 @@ export interface IndustryCatalogProductDto {
   description: string;
   unitOfMeasure: string;
   sourceUpdatedAtUtc?: string;
+  availableQuantity?: number | null;
   images: IndustryCatalogImageDto[];
 }
 
@@ -85,6 +86,7 @@ export interface WhatsAppOrderIntentDto {
 
 export interface WhatsAppOrderIntentResponseDto {
   success: boolean;
+  stockConflict?: boolean;
   intentId?: string;
   protocol?: string;
   message?: string;

@@ -1,6 +1,6 @@
 /**
  * Retorna o caminho absoluto do asset considerando o subpath de deploy (NEXT_PUBLIC_BASE_PATH).
- * Exemplo: getAssetPath('/images/products/abacaxi_done.png') -> '/rainhadaspolpas/images/products/abacaxi_done.png'
+ * Exemplo: getAssetPath('/images/products/abacaxi.jpg') -> '/rainhadaspolpas/images/products/abacaxi.jpg'
  */
 export function getAssetPath(path: string): string {
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";

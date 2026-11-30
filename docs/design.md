@@ -1,8 +1,8 @@
 # Decisões de Design e Arquitetura — Rainha das Polpas
 
-ID: `DESIGN-RP-001`. Estado: **aprovado**. Módulo: `Rainha das Polpas (Storefront D2C)`.
+ID: `DESIGN-RP-001`. Estado: **aprovado**. Módulo: `Rainha das Polpas (Storefront Trilha 3)`.
 
-Este documento registra as decisões de design arquitetural, stack tecnológica, fluxos de checkout e integrações em conformidade com o padrão `DOC-MOD-001`.
+Este documento registra as decisões de design arquitetural, stack tecnológica, BFF de sessão, fluxos de checkout B2B/PIX e integrações em conformidade com o padrão `DOC-MOD-001`.
 
 ---
 
@@ -10,96 +10,106 @@ Este documento registra as decisões de design arquitetural, stack tecnológica,
 
 | Camada | Tecnologia Adotada | Justificativa |
 | :--- | :--- | :--- |
-| **Framework Web** | Next.js 16 (App Router / SSG) | Compilação estática (`output: 'export'`) gerando HTML/JS imutável para carregamento instantâneo em CDN. |
-| **Biblioteca de UI** | React 19 | Renderização reativa com Context API (`CartContext`) e gerenciamento determinístico de efeitos. |
-| **Estilização** | Tailwind CSS v4 | Design tokens pré-processados pelo `@tailwindcss/postcss`, utilitários acessíveis e suporte nativo a `motion-reduce`. |
+| **Framework Web** | Next.js 16 (App Router / `output: 'standalone'`) | Servidor Node com rotas App Router para BFF (`/sysotto-api/*`), SEO dinâmico (`SYSOTTO_SITES_INDEXABLE`) e `/healthz`. |
+| **Biblioteca de UI** | React 19 | Renderização reativa com Context API (`CartContext`), `<dialog>` nativo acessível e estado sincronizado entre abas. |
+| **Estilização** | Tailwind CSS v4 | Design tokens pré-processados pelo `@tailwindcss/postcss`, alvos táteis `>= 44px` e suporte a `prefers-reduced-motion`. |
 | **Linguagem** | TypeScript 5.x | Tipagem estrita ponta a ponta garantindo contratos seguros com o ecossistema Sysotto. |
-| **Testes Unitários & DOM** | Node.js Test Runner + JSDOM | Execução ultra-rápida sem dependência pesada de frameworks externos complexos. |
-| **Testes End-to-End** | Playwright | Validação de jornadas reais de checkout em navegadores Desktop e emuladores Mobile. |
-| **Distribuição / Edge** | Cloudflare Pages | Hospedagem em borda com headers de segurança (`Content-Security-Policy`, `X-Frame-Options`, `HSTS`). |
+| **Testes Unitários & DOM** | Node.js Test Runner + JSDOM | Execução rápida de contratos, BFF, carrinho e componentes sem dependências pesadas. |
+| **Testes End-to-End** | Playwright | Validação ponta a ponta (Desktop e Mobile) contra fixture HTTP fiel ao contrato da `Sysotto.Api`. |
+| **Distribuição / Runtime** | Docker (`node:22-slim`, usuário `node`) + Caddy | Proxy reverso TLS na borda Sysotto e comunicação interna segura com `Sysotto.Api` via `SYSOTTO_API_UPSTREAM`. |
 
 ---
 
-## 2. Diagrama de Arquitetura Jamstack
+## 2. Diagrama de Arquitetura (BFF + Backend Sysotto)
 
-O storefront adota uma arquitetura Jamstack desacoplada, servida diretamente a partir de nós de borda (Edge CDN), combinando um catálogo local estático garantido com portas de sincronização para a API pública do Sysotto.
+O storefront opera como aplicação standalone na Trilha 3 (`ADR 008`): o navegador interage apenas com a mesma origem (`/sysotto-api/*`), enquanto o servidor Next.js encaminha chamadas autenticadas e públicas à `Sysotto.Api` pela rede interna.
 
 ```mermaid
 flowchart TD
-    subgraph Client["Cliente / Navegador"]
-        UI["Vitrine Rainha das Polpas (HTML/React)"]
-        CartStore["CartContext (localStorage v1)"]
-        WAService["WhatsApp Service (wa.me)"]
+    subgraph Browser["Cliente / Navegador"]
+        UI["Vitrine Rainha das Polpas (React 19)"]
+        CartStore["CartContext (localStorage v1: apenas productId + quantity)"]
+        WAService["WhatsApp Service (wa.me/5588997099082)"]
     end
 
-    subgraph CDN["Edge CDN / Cloudflare Pages"]
-        HTML["Páginas Pré-Renderizadas (SSG)"]
-        Assets["Assets de Imagem (PNG/WebP)"]
-        SecurityHeaders["Headers de Segurança (HSTS/CSP)"]
+    subgraph Edge["Borda Caddy (Sysotto)"]
+        Proxy["TLS + Security Headers + Reverse Proxy"]
     end
 
-    subgraph Sysotto["Ecossistema Sysotto (Opcional / Projeção)"]
-        SysottoApi["Sysotto.Api (Public Gateway)"]
-        Inventory["IndustryCatalog_V1 (Inventory Projection)"]
-        Sales["Sysotto.Sales (Order Intent)"]
-        Comm["Sysotto.Communication (Lead Capture)"]
+    subgraph StorefrontServer["Container rainha-web (Next.js Standalone)"]
+        App["App Router + SEO Runtime (SYSOTTO_SITES_INDEXABLE)"]
+        BFF["BFF /sysotto-api/* (Cookies HttpOnly SameSite=Strict)"]
     end
 
-    UI -->|Hidratação Local| CartStore
-    UI -->|Checkout Social Commerce| WAService
-    UI -.->|Sincronização com Fallback Gracioso| SysottoApi
-    SysottoApi --> Inventory
-    SysottoApi --> Sales
-    SysottoApi --> Comm
-    CDN -->|Entrega em < 200ms| UI
+    subgraph Sysotto["Sysotto.Api (Rede Interna)"]
+        PublicSites["PublicSitesController (/api/v1/public/sites/{slug}/*)"]
+        Identity["Sysotto.Identity (/api/v1/auth/*)"]
+        Industry["Sysotto.Industry (/api/v1.0/client/*)"]
+        RainhaPix["RainhaOperationsController (/api/v1/rainha/pix/*)"]
+    end
+
+    Browser -->|HTTPS| Proxy
+    Proxy --> App
+    Proxy --> BFF
+    UI <--> CartStore
+    UI -->|Contato / Comprovante opcional| WAService
+    BFF -->|GET catalog sem X-Tenant-Id| PublicSites
+    BFF -->|Login / MFA / Logout + X-Forwarded-For| Identity
+    BFF -->|GET pricing com Bearer| PublicSites
+    BFF -->|Profile / Pedidos / Confirmar| Industry
+    BFF -->|Consulta PIX / Upload Comprovante| RainhaPix
 ```
 
 ---
 
-## 3. Diagrama do Fluxo de Compra e Checkout WhatsApp
-
-O fluxo de compra é centrado na experiência do usuário, sem atritos de cadastro prévio ou etapas de pagamento desnecessárias, direcionando o fechamento diretamente ao canal comercial oficial.
+## 3. Diagrama do Fluxo de Compra B2B, PIX e Fallback
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor C as Cliente
-    participant Cat as Catálogo / Grid
-    participant Mod as Modal de Detalhes
-    participant Cart as CartContext
-    participant Draw as CartDrawer
-    participant Clip as Clipboard API
-    participant WA as WhatsApp Oficial (88) 99709-9082
+    actor C as Comprador
+    participant UI as Vitrine / CartDrawer
+    participant BFF as BFF (/sysotto-api)
+    participant API as Sysotto.Api
 
-    C->>Cat: Busca / Seleciona sabor (ex: Mangaba)
-    Cat->>Mod: Abre detalhes nutricionais (focus trap)
-    C->>Mod: Ajusta quantidade (ex: 3) e confirma
-    Mod->>Cart: addItem(produto, 3)
-    Cart->>Cart: Persiste em localStorage (v1)
-    C->>Draw: Abre Drawer do carrinho
-    Draw->>Draw: Exibe itens, subtotal e resumo
-    C->>Draw: Preenche dados opcionais (Nome, Entrega, Pix)
-    Draw->>Draw: Formata mensagem (#RP-XXXX) e URL wa.me
-    alt Abertura Direta
-        C->>Draw: Clica em "Finalizar Pedido no WhatsApp"
-        Draw->>WA: Abre wa.me/5588997099082 com texto codificado
-    else Fallback por Bloqueador de Pop-up
-        C->>Draw: Clica em "Copiar Pedido"
-        Draw->>Clip: Copia texto sanitizado para área de transferência
-        Draw-->>C: Exibe feedback visual ("✓ Pedido copiado!")
-    end
-    Note over Cart: O carrinho NÃO é limpo automaticamente,<br/>preservando a escolha do cliente.
+    C->>UI: Seleciona sabores e quantidades (preços ocultos)
+    UI->>BFF: GET /sysotto-api/catalog/
+    BFF->>API: GET /api/v1/public/sites/rainhadaspolpas/catalog
+    API-->>UI: Saldo disponível por SKU (sem preços)
+
+    C->>UI: Clica em Entrar / Finalizar Pedido
+    UI->>BFF: POST /sysotto-api/login/ (e /mfa/ se exigido)
+    BFF->>API: POST /api/v1/auth/login (+ GET .../pricing)
+    API-->>BFF: JWT + Refresh Token + Tabela Regional da UF
+    BFF-->>UI: Cookie HttpOnly + Session com preços da UF
+
+    C->>UI: Clica em Finalizar Pedido
+    UI->>BFF: POST /sysotto-api/checkout/ (checkoutKey estável)
+    BFF->>API: GET /api/v1.0/client/profile/me
+    BFF->>API: POST /api/v1.0/client/pedidos (Idempotency-Key)
+    BFF->>API: POST /api/v1.0/client/pedidos/{id}/confirmar (shippingCost=0)
+    API-->>BFF: Pedido confirmado (#RP-...)
+    BFF-->>UI: Protocolo oficial + limpa carrinho
+
+    Note over C,API: Após entrega no portal app.sysotto.com:
+    C->>UI: Abre Meus Pedidos
+    UI->>BFF: GET /sysotto-api/orders/
+    BFF->>API: GET /api/v1/rainha/pix/{orderId}
+    UI->>BFF: POST /sysotto-api/orders/{orderId}/proof/ (PNG/JPEG <= 5MB)
+    BFF->>API: POST /api/v1/rainha/pix/{orderId}/proof
 ```
 
 ---
 
-## 4. Decisões de Integração e Segurança
+## 4. Decisões de Integração, Segurança e SEO
 
 1. **Canal Oficial Único (`WHATSAPP_NUMBER`)**:
-   - Centralizado estritamente em `5588997099082`. Qualquer outro número em código ou documentação é considerado não conformidade grave.
-2. **Proibição Absoluta do Header `X-Tenant-Id` (`IND-005`)**:
-   - As requisições públicas anônimas usam exclusivamente o `siteSlug` (`rainhadaspolpas`) na rota da URL. Não há passagem nem leitura de cabeçalho de tenant no cliente.
-3. **Resiliência e Fallback Gracioso na Leitura**:
-   - O site não depende de backend ativo para funcionar. Em caso de queda, timeout ou ausência de rede, `src/data/products.ts` garante a apresentação completa dos 13 sabores.
-4. **Segurança de Segredos**:
-   - Nenhuma chave privada ou credencial de API é empacotada no bundle do cliente. Apenas variáveis públicas `NEXT_PUBLIC_*` são expostas.
+   - Centralizado estritamente em `5588997099082` (`(88) 99709-9082`).
+2. **Proibição Absoluta do Header `X-Tenant-Id` (`IND-001` / `IND-005`)**:
+   - Endpoints públicos resolvem o tenant exclusivamente por `siteSlug` (`rainhadaspolpas`). Endpoints autenticados derivam tenant e UF exclusivamente do JWT e cadastro no servidor.
+3. **Sessão Segura em BFF**:
+   - Access token, refresh token (para revogação no logout) e desafio MFA trafegam exclusivamente em cookies `HttpOnly`, `SameSite=Strict`, com escopo `/sysotto-api/` e `Cache-Control: private, no-store, no-cache, must-revalidate`.
+4. **Resiliência e Integridade**:
+   - Na ausência da API, o catálogo mantém descrições locais, mas bloqueia compras sem saldo validado (`availableQuantity === undefined`). Em falhas de confirmação (`503`/rede), o carrinho preserva os itens e reutiliza a mesma `checkoutKey` para replay idempotente.
+5. **Política de Indexação e Promoção Imutável (`ADR 002` / `VER-001`)**:
+   - `SYSOTTO_SITE_URL` e `SYSOTTO_SITES_INDEXABLE` são lidos em runtime (`force-dynamic` em layout, `robots.ts` e `sitemap.ts`). Fora de produção com `SYSOTTO_SITES_INDEXABLE=true`, o site responde fail-closed com `noindex, nofollow` e `Disallow: /`.

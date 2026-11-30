@@ -1,9 +1,10 @@
 import { formatMoney } from "./cart";
 
-export const WHATSAPP_PHONE = "5588997099082";
-export const WHATSAPP_NUMBER = "5588997099082";
-export const WHATSAPP_DISPLAY = "(88) 99709-9082";
-export const WHATSAPP_DISPLAY_PHONE = "(88) 99709-9082";
+const configuredPhone = process.env.NEXT_PUBLIC_WHATSAPP_PHONE?.replace(/\D/g, "");
+export const WHATSAPP_PHONE = configuredPhone && /^55\d{2}9\d{8}$/.test(configuredPhone)
+  ? configuredPhone
+  : "5588997099082";
+export const WHATSAPP_DISPLAY = WHATSAPP_PHONE.replace(/^55(\d{2})(\d{5})(\d{4})$/, "($1) $2-$3");
 export const MAX_WHATSAPP_MESSAGE_LENGTH = 1800;
 
 export interface WhatsAppOrderItem {
@@ -19,7 +20,7 @@ export interface WhatsAppCustomerInfo {
   deliveryMode?: "Entrega" | "Retirada" | string;
   location?: string;
   neighborhood?: string;
-  paymentMethod?: "Pix" | "Cartão" | "Dinheiro" | string;
+  paymentMethod?: string;
   notes?: string;
   state?: string; // UF validada
 }
@@ -133,8 +134,8 @@ export function formatWhatsAppOrderMessage(payload: WhatsAppOrderPayload): strin
 /**
  * Builds a universal deep link for WhatsApp with strict URL encoding.
  */
-export function buildWhatsAppUrl(message: string, phone = WHATSAPP_PHONE): string {
-  const cleanPhone = phone.replace(/\D/g, "") || WHATSAPP_PHONE;
+export function buildWhatsAppUrl(message = ""): string {
+  const url = `https://wa.me/${WHATSAPP_PHONE}`;
   const sanitized = sanitizeWhatsAppMessage(message);
-  return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(sanitized)}`;
+  return sanitized ? `${url}?text=${encodeURIComponent(sanitized.toWellFormed())}` : url;
 }

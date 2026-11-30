@@ -42,15 +42,47 @@ jobs:
       - name: Testes Unitários
         run: npm test
 
-      - name: Build estático para revisão e integração Sysotto
+      - name: Instalar Chromium para Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Validar checkout e sessão do Comprador
+        run: npm run test:e2e
+
+      - name: Build Next.js para integração Sysotto
         env:
-          NEXT_PUBLIC_SITE_URL: "https://sites.sysotto.com/rainhadaspolpas"
-          NEXT_PUBLIC_BASE_PATH: "/rainhadaspolpas"
+          NEXT_PUBLIC_SITE_URL: "https://rainhadaspolpas.sysotto.com"
+          NEXT_PUBLIC_BASE_PATH: ""
         run: npm run build
+
+      - name: Validar contêiner na raiz
+        run: |
+          docker build --build-arg IMAGE_VERSION=ci --build-arg IMAGE_REVISION=${{ github.sha }} -t rainha-storefront:ci .
+          docker run -d --name rainha-smoke rainha-storefront:ci
+          trap 'docker rm -f rainha-smoke' EXIT
+          for attempt in {1..15}; do
+            if [ "$(docker inspect --format '{{.State.Health.Status}}' rainha-smoke)" = healthy ]; then
+              test "$(docker exec rainha-smoke id -u)" != 0
+              docker exec rainha-smoke node -e "Promise.all([
+                fetch('http://127.0.0.1:3000/').then(async r => r.ok && (await r.text()).includes('https://rainhadaspolpas.sysotto.com/')),
+                fetch('http://127.0.0.1:3000/healthz').then(async r => r.ok && (await r.text()) === 'ok\n'),
+                fetch('http://127.0.0.1:3000/robots.txt').then(async r => r.ok && (await r.text()).includes('Disallow: /'))
+              ]).then(checks => process.exit(checks.every(Boolean) ? 0 : 1)).catch(() => process.exit(1))"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs rainha-smoke
+          exit 1
+
+      - name: Preparar servidor standalone
+        run: |
+          cp -R .next/static .next/standalone/.next/static
+          cp -R public .next/standalone/public
+          tar -C .next/standalone -czf rainha-storefront.tar.gz .
 
       - name: Upload de artefato de build
         uses: actions/upload-artifact@v4
         with:
-          name: static-out
-          path: out/
+          name: rainha-storefront
+          path: rainha-storefront.tar.gz
           retention-days: 7

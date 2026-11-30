@@ -16,6 +16,10 @@ test("Headers e Configurações de Segurança e Cache Cloudflare Pages", () => {
   assert.ok(headers.includes("X-Frame-Options: DENY"), "Deve conter X-Frame-Options: DENY");
   assert.ok(headers.includes("Strict-Transport-Security"), "Deve conter HSTS");
   assert.ok(headers.includes("https://wa.me") && headers.includes("https://api.whatsapp.com"), "CSP deve permitir WhatsApp");
+  assert.doesNotMatch(headers, /unsafe-eval/, "CSP não deve permitir 'unsafe-eval'");
+  assert.match(headers, /connect-src 'self' https:\/\/rainhadaspolpas\.sysotto\.com https:\/\/api\.sysotto\.com;/);
+  assert.match(headers, /\/sysotto-api\/\*\s+Cache-Control: private, no-store, no-cache, must-revalidate\s+Vary: Cookie, Authorization/);
+  assert.doesNotMatch(headers, /https:\/\/sites\.sysotto\.com/);
   assert.ok(headers.includes("max-age=31536000"), "Cache imutável configurado");
 });
 

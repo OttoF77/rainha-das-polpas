@@ -1,32 +1,35 @@
+import { SITE_URL, getSiteUrl, isSiteIndexable } from "@/lib/site";
 import type { MetadataRoute } from "next";
 
-export const dynamic = "force-static";
+export const dynamic = "force-dynamic";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://sites.sysotto.com/rainhadaspolpas";
-  const cleanUrl = siteUrl.endsWith("/") ? siteUrl.slice(0, -1) : siteUrl;
+  if (!isSiteIndexable()) {
+    return [];
+  }
 
+  const siteUrl = getSiteUrl() || SITE_URL;
   return [
     {
-      url: `${cleanUrl}/`,
+      url: `${siteUrl}/`,
       lastModified: new Date(),
       changeFrequency: "weekly",
       priority: 1.0,
     },
     {
-      url: `${cleanUrl}/#sobre`,
+      url: `${siteUrl}/#sobre`,
       lastModified: new Date(),
       changeFrequency: "monthly",
       priority: 0.8,
     },
     {
-      url: `${cleanUrl}/#produtos`,
+      url: `${siteUrl}/#produtos`,
       lastModified: new Date(),
       changeFrequency: "weekly",
       priority: 0.9,
     },
     {
-      url: `${cleanUrl}/#contato`,
+      url: `${siteUrl}/#contato`,
       lastModified: new Date(),
       changeFrequency: "monthly",
       priority: 0.7,

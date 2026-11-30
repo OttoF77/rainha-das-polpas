@@ -7,7 +7,8 @@ export interface Product {
   beneficios: string[];
   tags: string[];
   unidadePadrao: string;
-  precoUnitario?: number;
+  sysottoProductId?: string;
+  availableQuantity?: number;
   imagemTemporaria: string;
 }
 
@@ -27,8 +28,7 @@ export const PRODUCTS: Product[] = [
     ],
     tags: ["100% Natural", "Sem Conservantes", "Rico em Vitamina C", "Digestivo"],
     unidadePadrao: "Pacote 1kg (10x100g)",
-    precoUnitario: 14.0,
-    imagemTemporaria: "/images/products/abacaxi_done.png",
+    imagemTemporaria: "/images/products/abacaxi.jpg",
   },
   {
     id: "acerola",
@@ -45,8 +45,7 @@ export const PRODUCTS: Product[] = [
     ],
     tags: ["100% Natural", "Sem Conservantes", "Super Vitamina C", "Energia"],
     unidadePadrao: "Pacote 1kg (10x100g)",
-    precoUnitario: 13.5,
-    imagemTemporaria: "/images/products/acerola_done.jpg",
+    imagemTemporaria: "/images/products/acerola.jpg",
   },
   {
     id: "caja",
@@ -63,8 +62,7 @@ export const PRODUCTS: Product[] = [
     ],
     tags: ["100% Natural", "Sem Conservantes", "Regional", "Refrescante"],
     unidadePadrao: "Pacote 1kg (10x100g)",
-    precoUnitario: 14.5,
-    imagemTemporaria: "/images/products/caja_done.png",
+    imagemTemporaria: "/images/products/caja.jpg",
   },
   {
     id: "caju",
@@ -81,8 +79,7 @@ export const PRODUCTS: Product[] = [
     ],
     tags: ["100% Natural", "Sem Conservantes", "Rico em Vitamina C", "Nordeste"],
     unidadePadrao: "Pacote 1kg (10x100g)",
-    precoUnitario: 14.0,
-    imagemTemporaria: "/images/products/caju_done.png",
+    imagemTemporaria: "/images/products/caju.jpg",
   },
   {
     id: "goiaba",
@@ -99,8 +96,7 @@ export const PRODUCTS: Product[] = [
     ],
     tags: ["100% Natural", "Sem Conservantes", "Rica em Fibras", "Licopeno"],
     unidadePadrao: "Pacote 1kg (10x100g)",
-    precoUnitario: 13.5,
-    imagemTemporaria: "/images/products/goiaba_done.png",
+    imagemTemporaria: "/images/products/goiaba.jpg",
   },
   {
     id: "graviola",
@@ -117,8 +113,7 @@ export const PRODUCTS: Product[] = [
     ],
     tags: ["100% Natural", "Sem Conservantes", "Funcional", "Cremosa"],
     unidadePadrao: "Pacote 1kg (10x100g)",
-    precoUnitario: 16.0,
-    imagemTemporaria: "/images/products/graviola_done.jpeg",
+    imagemTemporaria: "/images/products/graviola.jpg",
   },
   {
     id: "manga",
@@ -135,8 +130,7 @@ export const PRODUCTS: Product[] = [
     ],
     tags: ["100% Natural", "Sem Conservantes", "Rica em Vitamina A", "Sabor Doce"],
     unidadePadrao: "Pacote 1kg (10x100g)",
-    precoUnitario: 13.5,
-    imagemTemporaria: "/images/products/manga_done.jpeg",
+    imagemTemporaria: "/images/products/manga.jpg",
   },
   {
     id: "mangaba",
@@ -153,8 +147,7 @@ export const PRODUCTS: Product[] = [
     ],
     tags: ["100% Natural", "Sem Conservantes", "Tesouro Regional", "Antioxidante"],
     unidadePadrao: "Pacote 1kg (10x100g)",
-    precoUnitario: 16.5,
-    imagemTemporaria: "/images/products/mangaba_done.jpg",
+    imagemTemporaria: "/images/products/mangaba.jpg",
   },
   {
     id: "maracuja",
@@ -171,8 +164,7 @@ export const PRODUCTS: Product[] = [
     ],
     tags: ["100% Natural", "Sem Conservantes", "Calmante Natural", "Aroma Marcante"],
     unidadePadrao: "Pacote 1kg (10x100g)",
-    precoUnitario: 15.5,
-    imagemTemporaria: "/images/products/maracuja_done.jpeg",
+    imagemTemporaria: "/images/products/maracuja.jpg",
   },
   {
     id: "morango",
@@ -189,8 +181,7 @@ export const PRODUCTS: Product[] = [
     ],
     tags: ["100% Natural", "Sem Conservantes", "Antioxidante", "Favorito da Casa"],
     unidadePadrao: "Pacote 1kg (10x100g)",
-    precoUnitario: 16.5,
-    imagemTemporaria: "/images/products/morango_done.jpeg",
+    imagemTemporaria: "/images/products/morango.jpg",
   },
   {
     id: "seriguela",
@@ -207,8 +198,7 @@ export const PRODUCTS: Product[] = [
     ],
     tags: ["100% Natural", "Sem Conservantes", "Tradição Nordestina", "Energético"],
     unidadePadrao: "Pacote 1kg (10x100g)",
-    precoUnitario: 15.0,
-    imagemTemporaria: "/images/products/seriguela_done.jpeg",
+    imagemTemporaria: "/images/products/seriguela.jpg",
   },
   {
     id: "tamarindo",
@@ -225,8 +215,7 @@ export const PRODUCTS: Product[] = [
     ],
     tags: ["100% Natural", "Sem Conservantes", "Digestivo", "Rico em Minerais"],
     unidadePadrao: "Pacote 1kg (10x100g)",
-    precoUnitario: 14.5,
-    imagemTemporaria: "/images/products/tamarindo_done.jpeg",
+    imagemTemporaria: "/images/products/tamarindo.jpg",
   },
   {
     id: "uva",
@@ -243,8 +232,7 @@ export const PRODUCTS: Product[] = [
     ],
     tags: ["100% Natural", "Sem Conservantes", "Resveratrol", "Saúde do Coração"],
     unidadePadrao: "Pacote 1kg (10x100g)",
-    precoUnitario: 15.0,
-    imagemTemporaria: "/images/products/uva_done.jpeg",
+    imagemTemporaria: "/images/products/uva.jpg",
   },
 ];
 

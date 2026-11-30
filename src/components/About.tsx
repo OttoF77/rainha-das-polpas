@@ -1,87 +1,42 @@
 import Image from "next/image";
 import { getAssetPath } from "@/lib/assets";
 
+const qualityDetails = [
+  { value: "100%", label: "Fruta natural e pura" },
+  { value: "0%", label: "Conservantes artificiais" },
+  { value: "10×100 g", label: "Porções por pacote de 1 kg" },
+];
+
 export function About() {
   return (
-    <section id="sobre" className="py-20 lg:py-28 bg-white border-y border-gray-100">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
-          {/* Production & Heritage Image */}
-          <div className="lg:col-span-5 order-2 lg:order-1">
-            <div className="relative mx-auto max-w-lg">
-              <div className="relative aspect-4/3 rounded-3xl overflow-hidden shadow-xl border-4 border-emerald-50">
-                <Image
-                  src={getAssetPath("/images/about_production.jpg")}
-                  alt="Processamento e seleção de frutas tropicais"
-                  fill
-                  sizes="(max-width: 1024px) 100vw, 480px"
-                  className="object-cover"
-                />
-              </div>
-
-              {/* Stat callout */}
-              <div className="mt-6 grid grid-cols-2 gap-4">
-                <div className="bg-amber-50/80 rounded-2xl p-4 border border-amber-200/60">
-                  <span className="block text-2xl font-black text-amber-900">100%</span>
-                  <span className="text-xs font-semibold text-amber-800">Fruta Natural e Pura</span>
-                </div>
-                <div className="bg-emerald-50/80 rounded-2xl p-4 border border-emerald-200/60">
-                  <span className="block text-2xl font-black text-emerald-900">0%</span>
-                  <span className="text-xs font-semibold text-emerald-800">Conservantes Artificiais</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Narrative & Values */}
-          <div className="lg:col-span-7 order-1 lg:order-2 space-y-6">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-harvest-gold/20 text-sysotto-navy-dark text-xs font-bold uppercase tracking-wider">
-              Nossa História & Tradição
-            </div>
-
-            <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-sysotto-navy-dark tracking-tight">
-              Quem Somos
-            </h2>
-
-            <div className="space-y-4 text-base sm:text-lg text-sysotto-navy-light/80 leading-relaxed font-normal">
-              <p>
-                A <strong className="font-semibold text-sysotto-navy-dark">Rainha das Polpas</strong> nasceu com o propósito de aproximar você do verdadeiro sabor das frutas do Brasil e do Nordeste. Trabalhamos diariamente com frutas rigorosamente colhidas no ponto ideal de maturação para garantir o máximo de sabor, aroma e nutrientes.
-              </p>
-              <p>
-                Nosso processo de despolpamento segue os mais altos padrões de higiene e controle alimentar. As polpas são congeladas rapidamente para manter intactas as propriedades benéficas, vitaminas essenciais e fibras de cada fruta, sem necessidade de adição de água, corantes ou conservantes químicos.
-              </p>
-              <p>
-                Mais do que polpas, entregamos saúde, praticidade e aquele gostinho afetivo das frutas regionais — de clássicos universais como Acerola e Morango a tesouros da caatinga e cerrado como <strong className="text-sysotto-navy-dark font-medium">Mangaba, Cajá e Seriguela</strong>.
-              </p>
-            </div>
-
-            {/* Quality Pillars */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4">
-              <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
-                <div className="w-8 h-8 rounded-lg bg-emerald-100 text-fruit-salad flex items-center justify-center font-bold mb-2">
-                  ✓
-                </div>
-                <h3 className="font-bold text-sm text-sysotto-navy-dark">Origem Garantida</h3>
-                <p className="text-xs text-sysotto-navy-light/70 mt-1">Frutas selecionadas direto de produtores regionais parceiros.</p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
-                <div className="w-8 h-8 rounded-lg bg-emerald-100 text-fruit-salad flex items-center justify-center font-bold mb-2">
-                  ✓
-                </div>
-                <h3 className="font-bold text-sm text-sysotto-navy-dark">Praticidade Real</h3>
-                <p className="text-xs text-sysotto-navy-light/70 mt-1">Porções fracionadas ideais para sucos, smoothies e sobremesas.</p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
-                <div className="w-8 h-8 rounded-lg bg-emerald-100 text-fruit-salad flex items-center justify-center font-bold mb-2">
-                  ✓
-                </div>
-                <h3 className="font-bold text-sm text-sysotto-navy-dark">Entrega Rápida</h3>
-                <p className="text-xs text-sysotto-navy-light/70 mt-1">Atendimento ágil pelo WhatsApp para sua residência ou negócio.</p>
-              </div>
-            </div>
-          </div>
+    <section id="sobre" aria-labelledby="quality-title" className="border-y border-slate-200 bg-white py-10">
+      <div className="mx-auto grid max-w-7xl items-center gap-8 px-5 min-[1025px]:grid-cols-[.85fr_1.15fr]">
+        <div className="relative aspect-4/3 overflow-hidden rounded-[20px] bg-store-muted">
+          <Image
+            src={getAssetPath("/images/about_production.jpg")}
+            alt="Seleção de frutas tropicais frescas"
+            fill
+            sizes="(max-width: 1024px) 100vw, 44vw"
+            className="object-cover"
+          />
+        </div>
+        <div>
+          <p className="mb-2 text-xs font-bold tracking-wide text-fern-green uppercase">Nossa produção e qualidade</p>
+          <h2 id="quality-title" className="font-display text-[28px] leading-tight font-bold text-sysotto-navy-dark">
+            Da fruta colhida no ponto certo ao congelamento rápido
+          </h2>
+          <p className="mt-3 text-[15px] leading-relaxed text-store-secondary">
+            Nosso despolpamento segue controle higiênico-sanitário para preservar vitaminas, fibras e o sabor
+            das frutas do Brasil e do Nordeste, sem adição de água, açúcar, corantes ou conservantes.
+          </p>
+          <ul className="mt-5 grid grid-cols-3 gap-2 sm:gap-3">
+            {qualityDetails.map(({ value, label }) => (
+              <li key={value} className="rounded-xl border border-slate-200 bg-store-muted px-2 py-3 sm:px-3">
+                <strong className="block font-display text-lg text-fern-green sm:text-xl">{value}</strong>
+                <span className="block text-xs text-store-secondary">{label}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </section>

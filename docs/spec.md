@@ -48,12 +48,12 @@ Toda comunicação pública por WhatsApp no site DEVE apontar única e exclusiva
 
 ---
 
-### RP-006 — Checkout Estruturado via WhatsApp com Código de Protocolo
-O encerramento do pedido no `CartDrawer` DEVE gerar uma mensagem estruturada contendo:
+### RP-006 — Resumo Estruturado do Carrinho
+O botão de copiar resumo do carrinho DEVE gerar uma mensagem estruturada contendo:
 1. Saudação e identificador curto de referência (`#RP-XXXX`);
 2. Lista numerada/bullet com quantidades, sabores, unidades (`100g`/`1kg`) e subtotais (ou "Sob consulta");
 3. Resumo com total de pacotes e valor total estimado;
-4. Bloco opcional de dados do cliente (Nome, Modalidade `Entrega` ou `Retirada`, Bairro/Endereço, Pagamento `Pix`, `Cartão` ou `Dinheiro`, e Observações).
+4. Bloco opcional de dados do cliente (Nome, Modalidade `Entrega` ou `Retirada`, Bairro/Endereço, Pagamento `Pix`, e Observações).
 A mensagem DEVE ser sanitizada contra caracteres de controle, normalizada em `\n`, ter tamanho máximo limitado a 1.800 caracteres e ser codificada com `encodeURIComponent`.
 
 - **Aceite**: Testes em `tests/whatsapp.test.ts` validam 100% da formatação com preços, modo sob consulta, campos opcionais, sanitização de controle e limite seguro de 1.800 caracteres.
@@ -62,7 +62,7 @@ A mensagem DEVE ser sanitizada contra caracteres de controle, normalizada em `\n
 ---
 
 ### RP-007 — Prevenção de Perda de Carrinho e Fallback de Clipboard
-Ao clicar em `"Finalizar Pedido no WhatsApp"`, os itens do carrinho NÃO DEVEM ser apagados imediatamente, permitindo que o cliente mantenha sua seleção caso feche a aba sem enviar a mensagem. O drawer DEVE oferecer um botão secundário acessível `"Copiar Pedido"` como fallback caso bloqueadores de pop-up impeçam a abertura da janela do WhatsApp.
+O carrinho deve preservar os itens e dados digitados se o Sysotto não confirmar o pedido. Após a confirmação, deve limpar a seleção e exibir o protocolo oficial, o acesso a Meus Pedidos e o link de contato pelo WhatsApp. O botão de copiar resumo permanece disponível antes do envio.
 
 - **Aceite**: Testes em `tests/whatsapp.test.ts` e `tests/storefront.test.tsx` comprovam a permanência dos itens e a existência do botão secundário de cópia via Clipboard API.
 - **Referências Globais**: `DOC-MOD-001` (usabilidade e tolerância a falhas).
@@ -86,7 +86,9 @@ As portas de integração com o ecossistema Sysotto DEVEM realizar resolução p
 ---
 
 ### RP-010 — Compatibilidade Jamstack com `IndustryCatalog_V1` e Fallback Gracioso
-O storefront DEVE manter compatibilidade com o contrato canônico `IndustryCatalog_V1` do `Sysotto.Inventory`/`SiteBuilder`. Quando a API remota estiver configurada e disponível, o catálogo DEVE mesclar as informações remotas com os metadados nutricionais locais. Se a API estiver ausente ou indisponível, o site DEVE operar perfeitamente a partir do catálogo estático `src/data/products.ts` sem atrasar a renderização inicial.
+O storefront DEVE manter compatibilidade com o contrato canônico `IndustryCatalog_V1` do `Sysotto.Inventory`/`SiteBuilder`. Quando a API remota estiver configurada e disponível, o catálogo DEVE mesclar as informações remotas com os metadados nutricionais locais. Se a API estiver ausente ou indisponível, o site DEVE operar perfeitamente a partir do catálogo estático `src/data/products.ts` sem atrasar a renderização inicial. Na rota pública `GET /api/v1/public/sites/{slug}/catalog`, cada produto informa `availableQuantity` em unidades de venda. Saldo zero indica item esgotado. Saldo ausente, inválido ou proveniente apenas da página publicada deixa a compra indisponível. O carrinho mantém quantidades persistidas e permite reduzi-las ou remover itens.
+
+O checkout autenticado envia os IDs canônicos ao fluxo B2B do Sysotto. A criação usa uma chave de idempotência e a etapa de confirmação reserva estoque. Em caso de `ORDER_STOCK_UNAVAILABLE`, a vitrine atualiza o saldo e o carrinho mantém os itens e os dados digitados.
 
 - **Aceite**: Testes em `tests/sysotto-api.test.ts` validam merge de campos canônicos e fallback imediato sem interrupção de serviço.
 - **Referências Globais**: `IND-001`; `DOC-MOD-001`.
@@ -97,10 +99,17 @@ O storefront DEVE manter compatibilidade com o contrato canônico `IndustryCatal
 Os preços dos produtos, subtotais e valores promocionais DEVEM ser completamente removidos dos cards da vitrine, busca e modal de detalhes nutricionais, inclusive para clientes autenticados. Clientes sem login DEVEM poder montar e preservar seu carrinho com valores sob consulta. A exibição de preços unitários, subtotais por item e total estimado é EXCLUSIVA do carrinho de compras e ocorre somente após o cliente realizar login e o sistema identificar sua região/UF validada.
 1. Diferenças de frete refrigerado entre estados DEVEM ser tratadas por meio da tabela regional definida pelo negócio (ex: Ceará vs São Paulo vs Piauí), evitando dupla contagem de frete.
 2. A UF e tabela regional aplicadas DEVEM ficar explícitas para o cliente no carrinho.
-3. Ao realizar logout, trocar de endereço ou trocar de cliente, os valores anteriores DEVEM ser imediatamente invalidados, preservando produtos e quantidades.
+3. Logout e HTTP 401 invalidam os preços imediatamente, preservando produtos e quantidades. O servidor da Sysotto resolve a UF pelo cadastro ativo do Comprador e a loja reconsulta a tabela ao gerar o resumo ou finalizar o pedido.
 4. Ausência de endereço, UF não atendida e indisponibilidade de API DEVEM apresentar estados explícitos de "Sob consulta", sem recorrer silenciosamente a preços genéricos.
-5. O resumo do checkout WhatsApp DEVE consumir a mesma tabela regional ativa.
-6. A resolução pública de precificação e autenticação NUNCA deve enviar o cabeçalho `X-Tenant-Id`.
+5. O resumo do carrinho DEVE consumir a mesma tabela regional ativa.
+6. O servidor da loja autentica o Comprador pelo Sysotto.Identity. Respostas com preços incluem `Cache-Control: private, no-store, no-cache, must-revalidate` e `Vary: Cookie, Authorization`. As chamadas ao Sysotto não enviam `X-Tenant-Id` nem uma UF fornecida pelo navegador.
 
-- **Aceite**: Testes em `tests/regional-pricing.test.ts`, `tests/storefront.test.tsx` e `e2e/order-flow.spec.ts` validam 100% dos cenários de catálogo desprovido de preços, liberação exclusiva pós-login, tabelas CE/SP/PI, invalidação imediata no logout, tratamento de UFs não atendidas e ausência de `X-Tenant-Id`.
+- **Aceite**: Testes em `tests/regional-pricing.test.ts`, `tests/storefront.test.tsx` e `e2e/order-flow.spec.ts` cobrem catálogo público sem preços, liberação pós-login, mudança da UF cadastrada, resumo, checkout, logout e invalidação de preços por HTTP 401 com uma API Sysotto simulada.
 - **Referências Globais**: `DOC-MOD-001`; `IND-001`; `IND-005`; `SAL-002`.
+
+
+### RP-012 — Meus Pedidos e comprovação PIX
+
+A área autenticada lista os pedidos do comprador com o protocolo e o estado operacional. Após a entrega, consulta a cobrança no Sysotto.Financial e exibe o saldo e a chave PIX enquanto houver pagamento em aberto. O comprador pode encaminhar uma foto PNG ou JPEG de até 5 MB pelo pedido ou usar o link oficial de WhatsApp com a referência do pedido e da fatura. O estado Pago é exibido após a baixa registrada no Sysotto.
+
+- **Aceite**: Playwright cobre criação e confirmação, repetição após falha da resposta, vínculo ao comprador, consulta de cobrança após entrega, anexo e atualização para Pago em uma API Sysotto simulada.

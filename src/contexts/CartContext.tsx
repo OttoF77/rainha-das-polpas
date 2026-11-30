@@ -1,56 +1,38 @@
 "use client";
 
-import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { PRODUCTS, type Product } from "@/data/products";
 import {
-  addCartItem,
-  updateCartQuantity,
-  applyRegionalPrices,
-  cartTotals,
-  deserializeCart,
-  serializeCart,
-  CART_STORAGE_KEY,
-  type CartItem,
+  addCartItem, updateCartQuantity, applyRegionalPrices, cartTotals, validQuantity,
+  deserializeCart, readCartSelection, serializeCart, CART_STORAGE_KEY, type CartItem,
 } from "@/lib/cart";
-import {
-  fetchRegionalPriceTable,
-  resolveCustomerAddress,
-  resolveCustomerUf,
-  authenticateCustomerByEmail,
-} from "@/services/regional-pricing-api";
-import type {
-  CustomerAddress,
-  CustomerUser,
-  PricingStatus,
-  RegionalPriceTable,
-} from "@/types/regional-pricing";
+import { fetchStoreCatalog, storeRequest } from "@/services/regional-pricing-api";
+import type { StoreOrder, StoreSession } from "@/types/regional-pricing";
 
-const CUSTOMER_STORAGE_KEY = "rainha_das_polpas_customer_session_v1";
+const LEGACY_SESSION_KEY = "rainha_das_polpas_customer_session_v1";
+const SESSION_EVENT_KEY = "rainha_das_polpas_session_changed";
+
+type LoginResult = { success: boolean; message?: string; mfaRequired?: boolean; challengeExpired?: boolean };
 
 export interface CartContextValue {
-  // Itens e métricas do carrinho
   items: CartItem[];
   totalItems: number;
   hasUnpricedItems: boolean;
   estimatedTotal?: number;
-  addItem: (product: Product, quantity?: number) => void;
+  products: Product[];
+  refreshCatalog: () => Promise<Product[]>;
+  addItem: (product: Product, quantity?: number) => boolean;
   removeItem: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
   clearCart: () => void;
-
-  // Autenticação do cliente e Precificação Regional por UF
-  user: CustomerUser | null;
+  session: StoreSession | null;
   isAuthenticated: boolean;
-  currentAddress: CustomerAddress | null;
-  currentUf: string | null;
-  pricingStatus: PricingStatus;
-  priceTable: RegionalPriceTable | null;
   pricingMessage?: string;
-  login: (email: string) => Promise<{ success: boolean; message?: string }>;
-  logout: () => void;
-  selectAddress: (index: number) => void;
-  setManualUf: (uf: string) => Promise<void>;
-  setForcedStatus: (status: PricingStatus | null) => void;
+  refreshSession: () => Promise<void>;
+  login: (email: string, password: string) => Promise<LoginResult>;
+  verifyMfa: (code: string) => Promise<LoginResult>;
+  logout: () => Promise<boolean>;
+  prepareOrder: (order: StoreOrder, submit: boolean) => Promise<{ ok: boolean; message?: string; stockConflict?: boolean; protocol?: string }>;
 }
 
 export const CartContext = createContext<CartContextValue | null>(null);
@@ -58,114 +40,93 @@ export const CartContext = createContext<CartContextValue | null>(null);
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const currentItems = useRef<CartItem[]>([]);
+  const [products, setProducts] = useState(PRODUCTS);
+  const catalog = useRef(PRODUCTS);
+  const pendingCatalog = useRef<Promise<Product[]> | null>(null);
   const [announcement, setAnnouncement] = useState({ text: "", revision: 0 });
+  const [session, setSession] = useState<StoreSession | null>(null);
+  const [pricingMessage, setPricingMessage] = useState<string>();
+  const sessionRevision = useRef(0);
+  const mutationPending = useRef(false);
+  const orderPending = useRef(false);
+  const checkoutAttempts = useRef(new Map<string, string>());
+  const logoutPending = useRef(false);
 
-  // Estado de autenticação e precificação regional
-  const [user, setUser] = useState<CustomerUser | null>(null);
-  const [currentAddress, setCurrentAddress] = useState<CustomerAddress | null>(null);
-  const [currentUf, setCurrentUf] = useState<string | null>(null);
-  const [pricingStatus, setPricingStatus] = useState<PricingStatus>("UNAUTHENTICATED");
-  const [priceTable, setPriceTable] = useState<RegionalPriceTable | null>(null);
-  const [pricingMessage, setPricingMessage] = useState<string | undefined>();
-  const [forcedStatus, setForcedStatus] = useState<PricingStatus | null>(null);
-
-  // Carrega carrinho e sessão do cliente após montagem
-  useEffect(() => {
-    let restoredItems: CartItem[] = [];
-    try {
-      restoredItems = deserializeCart(window.localStorage.getItem(CART_STORAGE_KEY), PRODUCTS);
-    } catch {
-      /* storage desativado */
-    }
-
-    let restoredUser: CustomerUser | null = null;
-    try {
-      const storedSession = window.localStorage.getItem(CUSTOMER_STORAGE_KEY);
-      if (storedSession) {
-        restoredUser = JSON.parse(storedSession);
-      }
-    } catch {
-      /* storage desativado */
-    }
-
-    currentItems.current = restoredItems;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setItems(restoredItems);
-
-    if (restoredUser) {
-      setUser(restoredUser);
-      const addr = resolveCustomerAddress(restoredUser);
-      const uf = resolveCustomerUf(restoredUser);
-      setCurrentAddress(addr);
-      setCurrentUf(uf);
-    }
+  const refreshCatalog = useCallback(() => {
+    pendingCatalog.current ??= fetchStoreCatalog().then((remote) => {
+      const ids = new Set(remote.map((product) => product.id));
+      const next = [...remote, ...PRODUCTS.filter((product) => !ids.has(product.id))];
+      catalog.current = next;
+      setProducts(next);
+      return next;
+    }).finally(() => {
+      pendingCatalog.current = null;
+    });
+    return pendingCatalog.current;
   }, []);
 
-  // Recalcula a tabela regional sempre que o usuário, endereço ou UF alterar
+  const refreshSession = useCallback(async () => {
+    if (mutationPending.current || logoutPending.current || orderPending.current) return;
+    const revision = ++sessionRevision.current;
+    const result = await storeRequest("session");
+    if (revision !== sessionRevision.current) return;
+    setSession(result.session ?? null);
+    setPricingMessage(result.status === 503 ? result.message : undefined);
+  }, []);
+
   useEffect(() => {
-    let isCancelled = false;
-
-    async function evaluatePricing() {
-      if (forcedStatus) {
-        setPricingStatus(forcedStatus);
-        setPriceTable(null);
-        const unpriced = applyRegionalPrices(currentItems.current, null);
-        currentItems.current = unpriced;
-        setItems(unpriced);
-        return;
-      }
-
-      if (!user) {
-        setPricingStatus("UNAUTHENTICATED");
-        setPriceTable(null);
-        setPricingMessage("Entre na sua conta para consultar os preços para o seu estado.");
-        const unpriced = applyRegionalPrices(currentItems.current, null);
-        currentItems.current = unpriced;
-        setItems(unpriced);
-        return;
-      }
-
-      const address = resolveCustomerAddress(user);
-      const uf = resolveCustomerUf(user);
-      setCurrentAddress(address);
-      setCurrentUf(uf);
-
-      if (!address || !uf) {
-        setPricingStatus("NO_ADDRESS");
-        setPriceTable(null);
-        setPricingMessage("Nenhum endereço com UF válida informado. Complete seu cadastro para visualizar os preços.");
-        const unpriced = applyRegionalPrices(currentItems.current, null);
-        currentItems.current = unpriced;
-        setItems(unpriced);
-        return;
-      }
-
-      const result = await fetchRegionalPriceTable(uf);
-      if (isCancelled) return;
-
-      if (result.status === "ACTIVE" && result.table) {
-        setPricingStatus("ACTIVE");
-        setPriceTable(result.table);
-        setPricingMessage(undefined);
-        const priced = applyRegionalPrices(currentItems.current, result.table.prices);
-        currentItems.current = priced;
-        setItems(priced);
-      } else {
-        setPricingStatus(result.status);
-        setPriceTable(null);
-        setPricingMessage(result.message);
-        const unpriced = applyRegionalPrices(currentItems.current, null);
-        currentItems.current = unpriced;
-        setItems(unpriced);
-      }
+    try {
+      const stored = window.localStorage.getItem(CART_STORAGE_KEY);
+      const restored = deserializeCart(stored, PRODUCTS);
+      currentItems.current = restored;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setItems(restored);
+      window.localStorage.removeItem(LEGACY_SESSION_KEY);
+      if (stored) window.localStorage.setItem(CART_STORAGE_KEY, serializeCart(readCartSelection(stored)));
+      if (stored) void refreshCatalog().then((next) => {
+        if (currentItems.current !== restored) return;
+        const hydrated = deserializeCart(stored, next);
+        currentItems.current = hydrated;
+        setItems(hydrated);
+      });
+    } catch {
+      // Storage may be unavailable.
     }
 
-    evaluatePricing();
-
+    void refreshCatalog();
+    void refreshSession();
+    function onStorage(event: StorageEvent) {
+      if (event.key !== SESSION_EVENT_KEY) return;
+      logoutPending.current = false;
+      ++sessionRevision.current;
+      setSession(null);
+      void refreshSession();
+    }
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", refreshSession);
+    window.addEventListener("pageshow", refreshSession);
     return () => {
-      isCancelled = true;
+      // Invalidate the latest outstanding request, including those started after mounting.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      ++sessionRevision.current;
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", refreshSession);
+      window.removeEventListener("pageshow", refreshSession);
     };
-  }, [user, forcedStatus]);
+  }, [refreshCatalog, refreshSession]);
+
+  useEffect(() => {
+    if (!session) return;
+    const expiry = window.setTimeout(() => {
+      ++sessionRevision.current;
+      setSession(null);
+    }, Math.max(0, session.expiresAt - Date.now()));
+    const refresh = window.setInterval(refreshSession, 30_000);
+    return () => {
+      window.clearTimeout(expiry);
+      window.clearInterval(refresh);
+    };
+  }, [session, refreshSession]);
 
   function commitItems(next: CartItem[]) {
     currentItems.current = next;
@@ -173,23 +134,24 @@ export function CartProvider({ children }: { children: ReactNode }) {
     try {
       window.localStorage.setItem(CART_STORAGE_KEY, serializeCart(next));
     } catch {
-      /* Continua em memória */
+      // Continue in memory.
     }
   }
 
   function addItem(product: Product, quantity = 1) {
-    // Se tabela regional estiver ativa, usa o preço da tabela; caso contrário undefined
-    const unitPrice = priceTable?.prices ? priceTable.prices[product.id] : undefined;
-    const next = addCartItem(currentItems.current, product, quantity, unitPrice);
-    const added = cartTotals(next).totalItems - cartTotals(currentItems.current).totalItems;
-    commitItems(next);
+    const currentProduct = catalog.current.find(({ id }) => id === product.id);
+    const currentQuantity = currentItems.current.find(({ productId }) => productId === product.id)?.quantity ?? 0;
+    if (!currentProduct || !validQuantity(quantity) || !validQuantity(currentQuantity + quantity)
+      || currentQuantity + quantity > (currentProduct.availableQuantity ?? 0)) {
+      return false;
+    }
+
+    commitItems(addCartItem(currentItems.current, currentProduct, quantity));
     setAnnouncement((previous) => ({
       revision: previous.revision + 1,
-      text:
-        added > 0
-          ? `${added} unidade(s) de ${product.nome} adicionada(s) ao carrinho.`
-          : "Quantidade não alterada. O limite é de 999 unidades por produto.",
+      text: `${quantity} unidade(s) de ${currentProduct.nome} adicionada(s) ao carrinho.`,
     }));
+    return true;
   }
 
   function removeItem(productId: string) {
@@ -197,123 +159,99 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }
 
   function updateQuantity(productId: string, quantity: number) {
-    commitItems(updateCartQuantity(currentItems.current, productId, quantity));
+    const item = currentItems.current.find((entry) => entry.productId === productId);
+    const available = catalog.current.find(({ id }) => id === productId)?.availableQuantity ?? 0;
+    if (item && (quantity <= item.quantity || quantity <= available)) {
+      commitItems(updateCartQuantity(currentItems.current, productId, quantity));
+    }
   }
 
-  function clearCart() {
-    commitItems([]);
+  function broadcastSessionChange() {
+    try {
+      window.localStorage.setItem(SESSION_EVENT_KEY, crypto.randomUUID());
+    } catch {
+      // Other tabs revalidate on focus.
+    }
   }
 
-  async function login(email: string) {
-    const res = await authenticateCustomerByEmail(email);
-    if (res.success && res.session?.user) {
-      setUser(res.session.user);
-      try {
-        window.localStorage.setItem(CUSTOMER_STORAGE_KEY, JSON.stringify(res.session.user));
-      } catch {
-        /* storage indisponível */
+  async function authenticate(input: { email: string; password: string } | { code: string }): Promise<LoginResult> {
+    if (mutationPending.current) return { success: false };
+    mutationPending.current = true;
+    ++sessionRevision.current;
+    setSession(null);
+    try {
+      const result = await storeRequest("code" in input ? "mfa" : "login", input);
+      if (!result.ok || !result.session) {
+        return { success: false, message: result.message, mfaRequired: result.mfaRequired, challengeExpired: result.status === 410 };
       }
+      logoutPending.current = false;
+      setSession(result.session);
+      setPricingMessage(undefined);
+      broadcastSessionChange();
       return { success: true };
+    } finally {
+      mutationPending.current = false;
     }
-    return { success: false, message: res.message || "Falha na autenticação do cliente." };
   }
 
-  function logout() {
-    setUser(null);
-    setCurrentAddress(null);
-    setCurrentUf(null);
-    setPriceTable(null);
-    setPricingStatus("UNAUTHENTICATED");
-    setPricingMessage("Você saiu da conta. Preços desativados.");
-    // Invalidação imediata de preços no carrinho; preserva produtos e quantidades
-    const unpriced = applyRegionalPrices(currentItems.current, null);
-    commitItems(unpriced);
+  async function logout() {
+    if (mutationPending.current) return false;
+    mutationPending.current = true;
+    logoutPending.current = true;
+    ++sessionRevision.current;
+    setSession(null);
     try {
-      window.localStorage.removeItem(CUSTOMER_STORAGE_KEY);
-    } catch {
-      /* storage indisponível */
+      const result = await storeRequest("logout", {});
+      if (result.ok) {
+        logoutPending.current = false;
+        broadcastSessionChange();
+      }
+      return result.ok;
+    } finally {
+      mutationPending.current = false;
     }
   }
 
-  function selectAddress(index: number) {
-    if (!user || !user.addresses[index]) return;
-    const updatedUser = { ...user, selectedAddressIndex: index };
-    setUser(updatedUser);
-    try {
-      window.localStorage.setItem(CUSTOMER_STORAGE_KEY, JSON.stringify(updatedUser));
-    } catch {
-      /* storage indisponível */
+  async function prepareOrder(order: StoreOrder, submit: boolean) {
+    const buyer = session?.user.id;
+    if (!buyer || mutationPending.current || orderPending.current) return { ok: false, message: "Entre na sua conta para continuar." };
+    orderPending.current = true;
+    const revision = ++sessionRevision.current;
+    const attempt = JSON.stringify([
+      buyer, order.deliveryMode, order.customerName, order.location, order.notes,
+      [...order.items].sort((a, b) => a.productId.localeCompare(b.productId)),
+    ]);
+    const checkoutKey = submit ? checkoutAttempts.current.get(attempt) ?? crypto.randomUUID() : undefined;
+    if (checkoutKey) checkoutAttempts.current.set(attempt, checkoutKey);
+    const result = await storeRequest(submit ? "checkout" : "summary", submit ? { ...order, checkoutKey, buyerId: buyer } : order);
+    orderPending.current = false;
+    if (result.status === 401 && revision === sessionRevision.current) {
+      ++sessionRevision.current;
+      setSession(null);
+      return result;
     }
+    if (revision !== sessionRevision.current || (result.session && result.session.user.id !== buyer)) {
+      void refreshSession();
+      return { ok: false, message: "A sessão mudou. Confira o carrinho e tente novamente." };
+    }
+    if (result.session) setSession(result.session);
+    if (result.ok && result.protocol) checkoutAttempts.current.delete(attempt);
+    return result;
   }
 
-  async function setManualUf(uf: string) {
-    const cleanUf = (uf || "").trim().toUpperCase();
-    if (!user) {
-      // Se não autenticado, cria sessão temporária com a UF selecionada
-      const tempUser: CustomerUser = {
-        id: `temp-${Date.now()}`,
-        name: "Cliente Demonstrativo",
-        email: "cliente.demo@exemplo.com",
-        addresses: [
-          {
-            street: "Endereço Principal",
-            number: "100",
-            neighborhood: "Centro",
-            city: cleanUf === "SP" ? "São Paulo" : cleanUf === "PI" ? "Teresina" : "Fortaleza",
-            state: cleanUf,
-          },
-        ],
-        selectedAddressIndex: 0,
-      };
-      setUser(tempUser);
-      return;
-    }
-
-    const updatedAddresses = [...user.addresses];
-    if (updatedAddresses.length > 0) {
-      updatedAddresses[0] = { ...updatedAddresses[0], state: cleanUf };
-    } else {
-      updatedAddresses.push({
-        street: "Endereço Principal",
-        number: "100",
-        neighborhood: "Centro",
-        city: cleanUf === "SP" ? "São Paulo" : cleanUf === "PI" ? "Teresina" : "Fortaleza",
-        state: cleanUf,
-      });
-    }
-
-    const updatedUser = { ...user, addresses: updatedAddresses, selectedAddressIndex: 0 };
-    setUser(updatedUser);
-    try {
-      window.localStorage.setItem(CUSTOMER_STORAGE_KEY, JSON.stringify(updatedUser));
-    } catch {
-      /* storage indisponível */
-    }
-  }
+  const table = session?.status === "ACTIVE" ? session.table : undefined;
+  const prices = table && Object.fromEntries(products.flatMap(({ id, sysottoProductId }) =>
+    sysottoProductId && Object.hasOwn(table.prices, sysottoProductId) ? [[id, table.prices[sysottoProductId]]] : []));
+  const pricedItems = applyRegionalPrices(items, prices);
 
   return (
-    <CartContext.Provider
-      value={{
-        items,
-        ...cartTotals(items),
-        addItem,
-        removeItem,
-        updateQuantity,
-        clearCart,
-        user,
-        isAuthenticated: !!user,
-        currentAddress,
-        currentUf,
-        pricingStatus,
-        priceTable,
-        pricingMessage,
-        login,
-        logout,
-        selectAddress,
-        setManualUf,
-        setForcedStatus,
-      }}
-    >
+    <CartContext.Provider value={{
+      items: pricedItems, products, refreshCatalog, ...cartTotals(pricedItems), addItem, removeItem, updateQuantity,
+      clearCart: () => commitItems([]), session, isAuthenticated: !!session, pricingMessage,
+      refreshSession, logout, prepareOrder,
+      login: (email, password) => authenticate({ email, password }),
+      verifyMfa: (code) => authenticate({ code }),
+    }}>
       {children}
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         <span key={announcement.revision}>{announcement.text}</span>

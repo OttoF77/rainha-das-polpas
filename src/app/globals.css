@@ -16,12 +16,23 @@
   --color-whatsapp: #25D366;
   --color-whatsapp-hover: #128C7E;
 
-  --font-sans: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-display: var(--font-outfit), var(--font-inter), system-ui, sans-serif;
+  --color-store-secondary: #4f6a85;
+  --color-store-muted: #f4f6f8;
+  --color-store-green: #427e3b;
+}
+
+@theme inline {
+  --font-sans: var(--store-inter), system-ui, sans-serif;
+  --font-display: var(--store-outfit), var(--store-inter), system-ui, sans-serif;
 }
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: 11rem;
+}
+
+@media (min-width: 768px) {
+  html { scroll-padding-top: 5rem; }
 }
 
 body {
@@ -41,13 +52,17 @@ body {
   justify-content: center;
 }
 
-.order-input { display: block; width: 100%; min-height: 44px; margin-top: .35rem; padding: .65rem .8rem; border: 1px solid #889d5c; border-radius: .65rem; background: white; color: #0a2540; }
+.order-input { display: block; width: 100%; min-height: 44px; margin-top: .35rem; padding: .65rem .8rem; border: 1px solid #8998a8; border-radius: .65rem; background: white; color: #0a2540; }
 :focus-visible { outline: 3px solid #477341; outline-offset: 3px; }
 .app-dialog { border: 0; padding: 0; background: transparent; color: #0a2540; max-height: 100dvh; }
 .app-dialog::backdrop { background: rgb(17 47 74 / .6); backdrop-filter: blur(3px); }
-.product-dialog { margin: auto; width: min(100% - 2rem, 32rem); max-width: 32rem; }
-.cart-dialog { margin: 0 0 0 auto; width: min(100%, 28rem); max-width: 100%; height: 100dvh; }
+.product-dialog { margin: auto; width: min(100% - 2rem, 35rem); max-width: 35rem; }
+.cart-dialog { margin: 0 0 0 auto; width: min(100%, 27.5rem); max-width: 100%; height: 100dvh; }
 .cart-dialog .dialog-surface { background: white; display: flex; flex-direction: column; height: 100%; animation: cart-enter .2s ease-out; }
+@media (max-height: 480px) {
+  .cart-dialog .dialog-surface { overflow-y: auto; }
+  .cart-dialog .cart-content { flex: 1 0 auto; overflow: visible; }
+}
 .cart-badge { animation: cart-bump .25s ease-out; }
 @keyframes cart-enter { from { transform: translateX(100%); } to { transform: translateX(0); } }
 @keyframes cart-bump { 50% { transform: scale(1.3); } }

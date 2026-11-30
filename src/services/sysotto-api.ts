@@ -89,9 +89,9 @@ function extractIndustryCatalogSection(data: unknown): IndustryCatalogSectionV1 
 export async function fetchPublicCatalog(
   siteSlug: string = getSiteSlug(),
   fetchFn: typeof fetch = fetch,
-  timeoutMs: number = DEFAULT_API_TIMEOUT_MS
+  timeoutMs: number = DEFAULT_API_TIMEOUT_MS,
+  baseUrl = getSysottoApiBaseUrl()
 ): Promise<IndustryCatalogSectionV1 | null> {
-  const baseUrl = getSysottoApiBaseUrl();
   if (!baseUrl) {
     return null;
   }
@@ -109,6 +109,7 @@ export async function fetchPublicCatalog(
     for (let i = 0; i < candidateUrls.length; i++) {
       const response = await fetchFn(candidateUrls[i], {
         method: "GET",
+        cache: "no-store",
         headers: createPublicHeaders(),
         signal: controller.signal,
       });
@@ -124,8 +125,14 @@ export async function fetchPublicCatalog(
         return null;
       }
 
-      const data = await response.json();
-      return extractIndustryCatalogSection(data);
+      const section = extractIndustryCatalogSection(await response.json());
+      if (section && i > 0) {
+        return {
+          ...section,
+          products: section.products.map((product) => ({ ...product, availableQuantity: undefined })),
+        };
+      }
+      return section;
     }
 
     return null;
@@ -140,7 +147,7 @@ export async function fetchPublicCatalog(
 }
 
 /**
- * Merges canonical remote product data with local nutritional metadata and prices.
+ * Merges canonical remote product data with local nutritional metadata.
  */
 export function mergeCatalogWithLocalProducts(
   remoteProducts: IndustryCatalogProductDto[],
@@ -160,23 +167,33 @@ export function mergeCatalogWithLocalProducts(
     localBySlug.set(p.slug.toLowerCase(), p);
   }
 
-  return remoteProducts.map((remote) => {
+  const text = (value: unknown) => typeof value === "string" ? value : undefined;
+  return remoteProducts.filter((remote) =>
+    typeof remote?.productId === "string" && typeof remote?.name === "string").map((remote) => {
+    const stock = remote.availableQuantity;
+    const availability = {
+      sysottoProductId: remote.productId,
+      availableQuantity: typeof stock === "number" && Number.isFinite(stock) && stock >= 0
+        ? Math.floor(stock)
+        : undefined,
+    };
     const match =
       localById.get(remote.productId.toLowerCase()) ||
       localByName.get(remote.name.toLowerCase()) ||
       localBySlug.get(remote.productId.toLowerCase());
 
     const remoteImage =
-      Array.isArray(remote.images) && remote.images.length > 0 && remote.images[0]?.url
-        ? remote.images[0].url
+      Array.isArray(remote.images) && remote.images.length > 0
+        ? text(remote.images[0]?.url)
         : undefined;
 
     if (match) {
       return {
         ...match,
+        ...availability,
         nome: remote.name || match.nome,
-        descricaoCurta: remote.description || match.descricaoCurta,
-        unidadePadrao: remote.unitOfMeasure || match.unidadePadrao,
+        descricaoCurta: text(remote.description) || match.descricaoCurta,
+        unidadePadrao: text(remote.unitOfMeasure) || match.unidadePadrao,
         imagemTemporaria: remoteImage || match.imagemTemporaria,
       };
     }
@@ -190,15 +207,16 @@ export function mergeCatalogWithLocalProducts(
       .replace(/(^-|-$)/g, "");
 
     return {
+      ...availability,
       id: remote.productId,
       slug: generatedSlug || `produto-${remote.productId}`,
       nome: remote.name,
       nomeCientifico: "",
-      descricaoCurta: remote.description || "",
+      descricaoCurta: text(remote.description) || "",
       beneficios: ["100% Fruta Natural", "Sem Conservantes"],
       tags: ["100% Natural", "Sem Conservantes"],
-      unidadePadrao: remote.unitOfMeasure || "Pacote 1kg (10x100g)",
-      imagemTemporaria: remoteImage || "/images/products/mangaba_done.png",
+      unidadePadrao: text(remote.unitOfMeasure) || "Pacote 1kg (10x100g)",
+      imagemTemporaria: remoteImage || "/images/products/mangaba.jpg",
     };
   });
 }
@@ -208,9 +226,9 @@ export function mergeCatalogWithLocalProducts(
  * Returns local products immediately if NEXT_PUBLIC_SYSOTTO_API_URL is not set.
  */
 export async function getCatalogProducts(
-  options: { siteSlug?: string; fetchFn?: typeof fetch; timeoutMs?: number } = {}
+  options: { siteSlug?: string; fetchFn?: typeof fetch; timeoutMs?: number; baseUrl?: string } = {}
 ): Promise<Product[]> {
-  const baseUrl = getSysottoApiBaseUrl();
+  const baseUrl = options.baseUrl ?? getSysottoApiBaseUrl();
   if (!baseUrl) {
     return PRODUCTS;
   }
@@ -219,7 +237,8 @@ export async function getCatalogProducts(
     const catalogSection = await fetchPublicCatalog(
       options.siteSlug || getSiteSlug(),
       options.fetchFn,
-      options.timeoutMs
+      options.timeoutMs,
+      baseUrl
     );
 
     if (!catalogSection || !Array.isArray(catalogSection.products) || catalogSection.products.length === 0) {
@@ -281,9 +300,9 @@ export async function capturePublicLead(
  */
 export async function recordOrderIntent(
   data: WhatsAppOrderIntentDto,
-  options: { fetchFn?: typeof fetch; timeoutMs?: number } = {}
+  options: { fetchFn?: typeof fetch; timeoutMs?: number; baseUrl?: string } = {}
 ): Promise<WhatsAppOrderIntentResponseDto> {
-  const baseUrl = getSysottoApiBaseUrl();
+  const baseUrl = options.baseUrl ?? getSysottoApiBaseUrl();
   if (!baseUrl) {
     return { success: false, message: "Sysotto API não configurada" };
   }
@@ -304,12 +323,14 @@ export async function recordOrderIntent(
       signal: controller.signal,
     });
 
-    if (!response.ok) {
-      return { success: false, message: `Erro HTTP ${response.status}` };
+    const result = await response.json().catch(() => null);
+    const stockConflict = response.status === 409 || result?.code === "orders_intent.insufficient_stock";
+
+    if (stockConflict || !response.ok || result?.success !== true) {
+      return { success: false, stockConflict, message: `Erro HTTP ${response.status}` };
     }
 
-    const result = await response.json().catch(() => ({}));
-    return { success: true, protocol: data.protocol, ...result };
+    return { ...result, protocol: result.protocol ?? data.protocol };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erro desconhecido";
     return { success: false, message };

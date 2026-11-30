@@ -1,16 +1,24 @@
+import { SITE_URL, getSiteUrl, isSiteIndexable } from "@/lib/site";
 import type { MetadataRoute } from "next";
 
-export const dynamic = "force-static";
+export const dynamic = "force-dynamic";
 
 export default function robots(): MetadataRoute.Robots {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://sites.sysotto.com/rainhadaspolpas";
-  const cleanUrl = siteUrl.endsWith("/") ? siteUrl.slice(0, -1) : siteUrl;
+  if (!isSiteIndexable()) {
+    return {
+      rules: {
+        userAgent: "*",
+        disallow: "/",
+      },
+    };
+  }
 
+  const siteUrl = getSiteUrl() || SITE_URL;
   return {
     rules: {
       userAgent: "*",
       allow: "/",
     },
-    sitemap: `${cleanUrl}/sitemap.xml`,
+    sitemap: `${siteUrl}/sitemap.xml`,
   };
 }

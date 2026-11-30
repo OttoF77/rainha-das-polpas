@@ -3,26 +3,27 @@
 import { useState } from "react";
 import { Modal } from "./Modal";
 import { validQuantity } from "@/lib/cart";
+import { availabilityLabel } from "@/lib/catalog";
 import Image from "next/image";
 import { Product } from "@/data/products";
 import { getAssetPath } from "@/lib/assets";
+import { buildWhatsAppUrl } from "@/lib/whatsapp";
 
 interface ProductDetailModalProps {
   product: Product;
+  maxQuantity?: number;
   onClose: () => void;
   onAddToCart?: (product: Product, quantity?: number) => void;
 }
 
-export function ProductDetailModal({ product, onClose, onAddToCart }: ProductDetailModalProps) {
+export function ProductDetailModal({ product, maxQuantity = Math.min(999, product.availableQuantity ?? 0), onClose, onAddToCart }: ProductDetailModalProps) {
   const [quantity, setQuantity] = useState("1");
-  const canAdd = validQuantity(Number(quantity));
+  const amount = Number(quantity);
+  const canAdd = validQuantity(amount) && amount <= maxQuantity;
 
   return (
     <Modal labelId="modal-product-title" onClose={onClose}>
-      <div
-        className="relative w-full max-w-lg bg-white rounded-3xl overflow-hidden shadow-2xl border border-gray-100 max-h-[90vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-2xl border border-emerald-100 bg-white shadow-xl">
         {/* Close button */}
         <button
           type="button"
@@ -36,28 +37,26 @@ export function ProductDetailModal({ product, onClose, onAddToCart }: ProductDet
         </button>
 
         {/* Modal Image Header */}
-        <div className="relative aspect-16/9 w-full bg-amber-50">
+        <div className="relative aspect-video w-full shrink-0 bg-amber-50 max-sm:max-h-[33dvh]">
           <Image
             src={getAssetPath(product.imagemTemporaria)}
-            alt={product.nome}
+            alt=""
             fill
-            sizes="500px"
+            sizes="(max-width: 639px) 100vw, 560px"
             className="object-cover"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
           <div className="absolute bottom-4 left-4 right-4 text-white">
-            <span className="text-xs font-semibold uppercase tracking-wider text-harvest-gold">
-              Ficha Nutricional
-            </span>
-            <h3 id="modal-product-title" className="text-2xl font-black text-white leading-tight">
+            <p className="text-[11px] font-bold tracking-wide text-harvest-gold uppercase">Ficha nutricional</p>
+            <h2 id="modal-product-title" className="font-display text-2xl font-bold leading-tight text-white sm:text-3xl">
               {product.nome}
-            </h3>
-            <p className="text-xs italic text-white/80">{product.nomeCientifico}</p>
+            </h2>
+            <p className="mt-1 text-xs text-white italic">{product.nomeCientifico} • {product.unidadePadrao}</p>
           </div>
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-5">
+        <div role="region" aria-label="Informações da polpa" tabIndex={0} className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-4 focus-visible:-outline-offset-4 sm:p-6">
           {/* Tags */}
           <div className="flex flex-wrap gap-1.5">
             {product.tags.map((tag) => (
@@ -69,11 +68,8 @@ export function ProductDetailModal({ product, onClose, onAddToCart }: ProductDet
               </span>
             ))}
           </div>
-
           <div>
-            <h4 className="text-xs font-bold text-sysotto-navy-light uppercase tracking-wider mb-1">
-              Sobre a Fruta & Sabor
-            </h4>
+            <h3 className="mb-1 text-xs font-bold text-store-secondary uppercase">Sobre a fruta e o sabor</h3>
             <p className="text-sm text-sysotto-navy-dark leading-relaxed">
               {product.descricaoCurta}
             </p>
@@ -81,13 +77,11 @@ export function ProductDetailModal({ product, onClose, onAddToCart }: ProductDet
 
           {/* Health Benefits List */}
           <div>
-            <h4 className="text-xs font-bold text-sysotto-navy-light uppercase tracking-wider mb-2">
-              Principais Benefícios à Saúde
-            </h4>
+            <h3 className="mb-2 text-xs font-bold text-store-secondary uppercase">Principais benefícios</h3>
             <ul className="space-y-2">
               {product.beneficios.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-2.5 text-sm text-sysotto-navy-dark/90">
-                  <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-100 text-fruit-salad text-xs font-black shrink-0 mt-0.5">
+                  <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-100 text-emerald-900 text-xs font-black shrink-0 mt-0.5">
                     ✓
                   </span>
                   <span>{item}</span>
@@ -96,79 +90,83 @@ export function ProductDetailModal({ product, onClose, onAddToCart }: ProductDet
             </ul>
           </div>
 
-          <table className="w-full text-sm text-left">
-            <caption className="text-left font-bold mb-2">Informações nutricionais</caption>
-            <tbody>
-              {["Valor energético", "Carboidratos", "Proteínas", "Gorduras totais", "Fibras alimentares", "Sódio"].map(
-                (label) => (
-                  <tr key={label} className="border-b">
-                    <th scope="row" className="py-2 font-medium">
-                      {label}
-                    </th>
-                    <td>Consultar rótulo</td>
-                  </tr>
-                )
-              )}
-            </tbody>
-          </table>
-          <p className="text-xs">Os valores por porção ainda não foram informados pelo fabricante. Consulte o rótulo da embalagem.</p>
-
-          <div>
-            <h4 className="font-bold">Conservação</h4>
-            <p className="text-sm">
+          <div className="space-y-2 rounded-xl bg-store-muted p-3 text-store-secondary">
+            <table className="w-full text-sm text-left">
+              <caption className="text-left font-bold mb-2">Informações nutricionais</caption>
+              <tbody>
+                {["Valor energético", "Carboidratos", "Proteínas", "Gorduras totais", "Fibras alimentares", "Sódio"].map(
+                  (label) => (
+                    <tr key={label} className="border-b">
+                      <th scope="row" className="py-2 font-medium">
+                        {label}
+                      </th>
+                      <td>Consultar rótulo</td>
+                    </tr>
+                  )
+                )}
+              </tbody>
+            </table>
+            <p className="text-xs">Consulte os valores nutricionais no rótulo da embalagem.</p>
+            <p className="text-xs">
               Mantenha congelado e siga a temperatura, a validade e as instruções indicadas no rótulo da embalagem. Não recongele após descongelar.
             </p>
           </div>
-
-          <label className="block text-sm font-bold">
-            Quantidade
-            <input
-              type="number"
-              min={1}
-              max={999}
-              step={1}
-              value={quantity}
-              onChange={(event) => setQuantity(event.target.value)}
-              className="order-input"
-              aria-invalid={!canAdd}
-              aria-describedby="quantity-help"
-            />
-          </label>
-          <p id="quantity-help" className="text-xs">Escolha de 1 a 999 pacotes inteiros.</p>
-
-          {/* Presentation & Packaging */}
-          <div className="bg-gray-50 rounded-2xl p-4 border border-gray-100 flex items-center justify-between">
-            <div>
-              <span className="block text-xs font-medium text-sysotto-navy-light/70">Embalagem padrão:</span>
-              <span className="text-sm font-bold text-sysotto-navy-dark">{product.unidadePadrao}</span>
-            </div>
-            <div className="text-right">
-              <span className="text-xs text-sysotto-navy-light/70 italic">Tabela de preços exclusiva no carrinho</span>
-            </div>
-          </div>
+          <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[13px] font-bold text-fern-green">Preços regionais disponíveis no carrinho após o login.</p>
         </div>
 
-        {/* Modal Footer CTA */}
-        <div className="p-4 border-t border-gray-100 bg-gray-50/60 flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-white p-4">
+          <p className="w-full text-sm font-semibold text-store-secondary">
+            {maxQuantity === 0 && (product.availableQuantity ?? 0) > 0
+              ? "Limite atingido no carrinho"
+              : availabilityLabel(product.availableQuantity)}
+          </p>
           {onAddToCart && (
-            <button
-              type="button"
-              disabled={!canAdd}
-              onClick={() => {
-                onAddToCart(product, Number(quantity));
-                onClose();
-              }}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold text-white bg-fruit-salad hover:bg-fern-green transition-colors touch-target shadow-xs"
-            >
-              Adicionar ao Carrinho
-            </button>
+            <>
+              <div className="inline-flex rounded-[10px] border border-slate-200">
+                <button type="button" disabled={maxQuantity === 0 || amount === 1} onClick={() => setQuantity(String(Math.max(1, Math.min(maxQuantity, Math.floor(amount) - 1))))} className="touch-target rounded-l-[10px] bg-store-muted text-lg font-bold" aria-label="Diminuir quantidade">
+                  −
+                </button>
+                <input
+                  type="number"
+                  min={1}
+                  max={Math.max(1, maxQuantity)}
+                  disabled={maxQuantity === 0}
+                  step={1}
+                  value={quantity}
+                  onChange={(event) => setQuantity(event.target.value)}
+                  className="w-12 text-center text-sm font-bold [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                  aria-label="Quantidade em pacotes"
+                  aria-invalid={maxQuantity > 0 && !canAdd}
+                  aria-describedby={maxQuantity > 0 && !canAdd ? "quantity-help" : undefined}
+                />
+                <button type="button" disabled={maxQuantity === 0 || amount >= maxQuantity} onClick={() => setQuantity(String(Math.min(maxQuantity, Math.floor(amount) + 1)))} className="touch-target rounded-r-[10px] bg-store-muted text-lg font-bold" aria-label="Aumentar quantidade">
+                  +
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={!canAdd}
+                onClick={() => {
+                  onAddToCart(product, Number(quantity));
+                  onClose();
+                }}
+                className="touch-target flex-1 rounded-lg bg-store-green px-3 py-2 text-center text-sm font-bold text-white transition-colors hover:bg-fern-green disabled:opacity-60"
+              >
+                Adicionar ao Carrinho
+              </button>
+              {maxQuantity > 0 && !canAdd && (
+                <p id="quantity-help" role="alert" className="order-last w-full text-sm text-red-700">
+                  {maxQuantity === 1 ? "Escolha 1 pacote." : `Escolha de 1 a ${maxQuantity} pacotes inteiros.`}
+                </p>
+              )}
+            </>
           )}
 
           <a
-            href={`https://wa.me/5588997099082?text=${encodeURIComponent(`Olá! Gostaria de tirar dúvidas sobre a polpa ${product.nome}.`)}`}
+            href={buildWhatsAppUrl(`Olá! Gostaria de tirar dúvidas sobre ${product.nome}.`)}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold text-white bg-whatsapp hover:bg-whatsapp-hover transition-colors touch-target shadow-xs"
+            className="touch-target rounded-lg border border-emerald-200 bg-white px-3 py-2 text-sm font-semibold text-emerald-900 transition-colors hover:bg-emerald-50"
           >
             WhatsApp
           </a>

@@ -4,11 +4,11 @@ Website institucional e catálogo digital de polpas de frutas da **Rainha das Po
 
 ## 🚀 Tecnologias
 
-- **Framework**: Next.js 16 (App Router, Static Export Jamstack)
+- **Framework**: Next.js 16 (App Router, Standalone Server + BFF `/sysotto-api`)
 - **UI & Estilização**: React 19, Tailwind CSS v4 (`@tailwindcss/postcss`)
 - **Linguagem**: TypeScript 5 (Strict Mode)
-- **Qualidade & Testes**: ESLint 9, Node Native Test Runner
-- **CI**: GitHub Actions para validar código e gerar artefato estático
+- **Qualidade & Testes**: ESLint 9, Node Native Test Runner, Playwright E2E
+- **CI**: GitHub Actions para validar código, testar contêiner Docker e gerar artefato standalone
 
 ## 🎨 Catálogo Oficial (13 Sabores)
 
@@ -49,7 +49,7 @@ npm run lint
 # Execução dos testes unitários
 npm test
 
-# Build estático para revisão e integração
+# Build Next.js para revisão e integração
 npm run build
 ```
 
@@ -63,7 +63,7 @@ Para executar o frontend em contêiner sem depender de Node.js instalado no host
 ./run-docker.sh
 ```
 
-O contêiner expõe o proxy reverse same-origin `/sysotto-api/` no Nginx roteando diretamente pela rede Docker interna (`SYSOTTO_DOCKER_NETWORK=sysotto_sysotto-network`) para `SYSOTTO_API_UPSTREAM=http://sysotto-backend:5036`, evitando bloqueios de CORS/CSP e preservando a proibição do cabeçalho `X-Tenant-Id`.
+O contêiner executa o servidor Next.js. As rotas `/sysotto-api/` consultam a Sysotto pela rede Docker interna usando `SYSOTTO_API_UPSTREAM`. O catálogo público entrega somente dados de produtos e estoque. A sessão do Comprador usa um cookie HttpOnly, e os preços são consultados na rota autenticada do Sysotto para a UF do cadastro.
 
 Opções disponíveis no script:
 
@@ -75,25 +75,27 @@ Opções disponíveis no script:
 ./run-docker.sh --down        # Para e remove o contêiner
 ```
 
-Para personalizar variáveis de ambiente (como `FRONTEND_PORT`, `NEXT_PUBLIC_BASE_PATH`, `NEXT_PUBLIC_SITE_SLUG`, `NEXT_PUBLIC_SYSOTTO_API_URL`, `SYSOTTO_DOCKER_NETWORK` ou `SYSOTTO_API_UPSTREAM`), crie um arquivo `.env` a partir de `.env.example` antes de executar `./run-docker.sh`. Por padrão (sem `.env`), o site sobe na raiz `http://localhost:3005/` consumindo `/sysotto-api` -> `http://sysotto-backend:5036`.
+Para personalizar `FRONTEND_PORT`, `NEXT_PUBLIC_BASE_PATH`, `NEXT_PUBLIC_SITE_SLUG`, `SYSOTTO_SITE_URL`, `SYSOTTO_SITES_INDEXABLE`, `SYSOTTO_DOCKER_NETWORK` ou `SYSOTTO_API_UPSTREAM`, crie um arquivo `.env` a partir de `.env.example`. O Compose usa `http://localhost:3005/` para a loja e `http://sysotto-backend:5036` para a API por padrão. Em staging/produção na stack Sysotto (`rainha-web`), `SYSOTTO_API_UPSTREAM` aponta para `http://api:5036` e `SYSOTTO_SITES_INDEXABLE` permanece `false` em staging (`noindex` fail-closed). Para desenvolvimento fora do Docker, aponte `SYSOTTO_API_UPSTREAM` para o endereço que o servidor Next.js consegue alcançar.
 
-> **Observação de integração**: A API local da Sysotto precisa estar saudável na rede compartilhada (`sysotto-backend:5036` ou outro host configurado em `SYSOTTO_API_UPSTREAM`) e expor os endpoints públicos para o slug `rainhadaspolpas` (`/api/v1/public/sites/rainhadaspolpas/catalog` ou `/api/v1/landing-pages/rainhadaspolpas`, além de `leads`, `orders/intent`, `pricing/{uf}` e `customers/auth`).
+A loja autentica o comprador pelo Sysotto.Identity e consulta a precificação regional por `GET /api/v1/public/sites/rainhadaspolpas/pricing`. O checkout usa o endereço cadastrado em `GET /api/v1.0/client/profile/me` para criar o pedido em `POST /api/v1.0/client/pedidos` e confirmá-lo em `POST /api/v1.0/client/pedidos/{id}/confirmar`. O Sysotto calcula os preços e reserva o estoque na confirmação. A loja exibe o protocolo e o link de contato oficial após a confirmação.
+
+Em **Meus Pedidos**, o comprador consulta os seus pedidos e pode enviar uma foto PNG ou JPEG de até 5 MB quando houver cobrança PIX em aberto. A loja consulta `GET /api/v1/rainha/pix/{id}` e encaminha o anexo para `POST /api/v1/rainha/pix/{id}/proof`. A baixa ocorre na retaguarda. A integração exige as capacidades `CanUseIndustryLite` e `CanUseIndustryBuyerOrders` e a configuração `RainhaPix` no Sysotto.
 
 ## Publicação na Sysotto
 
-O endereço público previsto é `https://sites.sysotto.com/rainhadaspolpas/`, conforme o ADR 002 da Sysotto (emenda de 31/08/2026). Sites de inquilinos usam caminhos sob `sites.sysotto.com`, com resolução do slug pelo publicador compartilhado.
-
-Este repositório mantém o frontend independente e seu artefato de revisão. O workflow executa TypeScript, lint, testes e build com `NEXT_PUBLIC_BASE_PATH=/rainhadaspolpas`; o artefato `static-out` não é publicado automaticamente. O sucesso da CI não confirma publicação nem integração com o SiteBuilder.
-
-A disponibilização em produção depende de cadastrar o site e seu slug no publicador Sysotto, validar os entitlements e integrar o layout/conteúdo ao fluxo compartilhado de publicação. Essa integração ainda não está implementada neste repositório.
-
-Não são necessários secrets `CLOUDFLARE_API_TOKEN` ou `CLOUDFLARE_ACCOUNT_ID` neste repositório para essa CI. Não associe `sites.sysotto.com` a um projeto Pages exclusivo deste cliente: o host é compartilhado pelos sites dos inquilinos. DNS, TLS, autenticação e roteamento permanecem sob a infraestrutura central da Sysotto.
-
-Para reproduzir o build de revisão:
+O endereço canônico do MVP é `https://rainhadaspolpas.sysotto.com`, conforme os ADRs 002 e 008 da Sysotto. A loja é servida na raiz, com `NEXT_PUBLIC_BASE_PATH=""`. O workflow gera o artefato standalone `rainha-storefront` para revisão e publicação pela infraestrutura Sysotto.
 
 ```bash
-NEXT_PUBLIC_SITE_URL=https://sites.sysotto.com/rainhadaspolpas NEXT_PUBLIC_BASE_PATH=/rainhadaspolpas npm run build
+NEXT_PUBLIC_SITE_URL=https://rainhadaspolpas.sysotto.com NEXT_PUBLIC_BASE_PATH="" npm run build
 ```
+
+Para executar o Playwright, instale o Chromium com `npx playwright install chromium` e rode `npm run test:e2e`. Os testes compilam a loja e iniciam uma API Sysotto simulada localmente.
+
+### Publicação no domínio oficial
+
+Execute a imagem Docker ou o artefato standalone da CI com `SYSOTTO_API_UPSTREAM` apontando para a API interna. Importe `deploy/sites-route.caddy` e adicione `import rainha_das_polpas rainha-das-polpas-web:3000` ao bloco de `rainhadaspolpas.sysotto.com`. O domínio encaminha a vitrine, `/healthz` e as operações da loja em `/sysotto-api/` para o servidor Next.js.
+
+Antes de promover, conclua o onboarding do tenant oficial `rainhadaspolpas` com um administrador confirmado e concessões ativas de publicação e operações de estoque. Execute o job `dotnet Sysotto.Api.dll --provision-rainha-storefront` com `RainhaStorefront__OperatorUserId` igual ao ID desse administrador. O job publica o catálogo e vincula os 13 produtos ao Inventory. O saldo físico vem do fluxo de estoque do Sysotto. Use dados sintéticos para testes de concorrência em staging.
 
 ## 🛡️ Conformidade & Copyright
 
