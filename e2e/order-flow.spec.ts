@@ -194,6 +194,7 @@ test.describe("Fluxo de Compra e Checkout WhatsApp — Rainha das Polpas", () =>
     await expect(account.getByText("pix@example.test")).toHaveCount(0);
 
     await account.getByRole("button", { name: "Sair da conta" }).click();
+    await expect(account).toBeHidden();
     expect((await page.request.get("/sysotto-api/orders/")).status()).toBe(401);
     await page.getByRole("dialog", { name: /Seu Pedido/ }).getByRole("button", { name: "Entrar / Cadastrar", exact: true }).click();
     await login(page, "carlos.sp@exemplo.com");

@@ -8,7 +8,7 @@ Este diretório contém as visões arquiteturais do storefront Rainha das Polpas
 
 ## Estrutura do Diretório
 
-- [`as-is/README.md`](as-is/README.md): Arquitetura comprovada atualmente em produção/código, baseada em exportação estática Next.js 16, persistência local e fallback offline.
+- [`as-is/README.md`](as-is/README.md): Arquitetura comprovada atualmente em código, baseada em Next.js 16 standalone com BFF same-origin (`/sysotto-api/*`), persistência local mínima e fallback de catálogo.
 - [`to-be/README.md`](to-be/README.md): Arquitetura planejada com sincronização dinâmica contínua com a API Sysotto, telemetria de pedidos e suporte a atacado.
 
 ---
