@@ -87,6 +87,15 @@ test.describe("Fluxo de Compra e Checkout WhatsApp — Rainha das Polpas", () =>
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("link", { name: "WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/5588997099082\?text=/);
 
+    await expect(dialog.getByRole("spinbutton")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Entrar ou cadastrar para comprar" }).click();
+    const account = page.getByRole("dialog", { name: "Área do Cliente" });
+    await expect(account.getByText(/Entre ou cadastre-se para consultar a disponibilidade/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Carrinho 0 pacotes" })).toBeAttached();
+    expect(await page.evaluate(() => localStorage.getItem("rainha_das_polpas_cart_v1"))).toBeNull();
+    await login(page, "maria.ce@exemplo.com");
+    await expect(dialog).toBeVisible();
+
     const quantityInput = dialog.getByRole("spinbutton");
     await dialog.getByRole("button", { name: "Aumentar quantidade" }).click();
     await expect(quantityInput).toHaveValue("2");
@@ -116,6 +125,8 @@ test.describe("Fluxo de Compra e Checkout WhatsApp — Rainha das Polpas", () =>
         },
       });
     });
+    await page.getByRole("banner").getByRole("button", { name: "Entrar / Cadastrar", exact: true }).click();
+    await login(page, "maria.ce@exemplo.com");
     const mangabaDetail = page.getByRole("button", { name: "Detalhes de Polpa de Mangaba" });
     await mangabaDetail.click();
     const dialog = page.getByRole("dialog");
@@ -131,9 +142,6 @@ test.describe("Fluxo de Compra e Checkout WhatsApp — Rainha das Polpas", () =>
     await page.getByLabel("Observações").fill("Entregar no portão lateral");
 
     const checkout = page.getByRole("button", { name: "Finalizar Pedido" });
-    await checkout.click();
-    await expect(page.getByRole("dialog", { name: "Área do Cliente" })).toBeVisible();
-    await login(page, "maria.ce@exemplo.com");
     await expect(page.getByText(/49,50/, { exact: false }).first()).toBeVisible();
 
     const copyButton = page.getByRole("button", { name: /Copiar resumo do pedido|Copiar Pedido/ });
@@ -196,7 +204,8 @@ test.describe("Fluxo de Compra e Checkout WhatsApp — Rainha das Polpas", () =>
     await account.getByRole("button", { name: "Sair da conta" }).click();
     await expect(account).toBeHidden();
     expect((await page.request.get("/sysotto-api/orders/")).status()).toBe(401);
-    await page.getByRole("dialog", { name: /Seu Pedido/ }).getByRole("button", { name: "Entrar / Cadastrar", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: /Seu Pedido/ })).toBeHidden();
+    await page.getByRole("banner").getByRole("button", { name: "Entrar / Cadastrar", exact: true }).click();
     await login(page, "carlos.sp@exemplo.com");
     expect((await (await page.request.get("/sysotto-api/orders/")).json()).orders).toEqual([]);
   });
@@ -208,13 +217,14 @@ test.describe("Fluxo de Compra e Checkout WhatsApp — Rainha das Polpas", () =>
     const openCartBtn = page.getByRole("button", { name: /Carrinho 0 pacotes/ });
     await expect(async () => {
       await openCartBtn.click();
-      await expect(page.getByRole("dialog")).toBeVisible({ timeout: 1000 });
+      await expect(page.getByRole("dialog", { name: "Área do Cliente" })).toBeVisible({ timeout: 1000 });
     }).toPass();
 
     await expect(floatingButton).not.toBeVisible();
+    await expect(page.getByRole("dialog", { name: /Seu Pedido/ })).toHaveCount(0);
   });
 
-  test("6. A conta do comprador aplica preços por região e o logout os limpa", async ({ page, request }) => {
+  test("6. A conta aplica preços e estoque da região cadastrada", async ({ page, request }) => {
     const publicPage = await request.get("/");
     const html = await publicPage.text();
     expect(html).not.toMatch(/unitPrice|8765\.43|buyer-ce/);
@@ -227,7 +237,7 @@ test.describe("Fluxo de Compra e Checkout WhatsApp — Rainha das Polpas", () =>
     const rsc = await request.get("/?_rsc=test", { headers: { RSC: "1" } });
     expect(await rsc.text()).not.toMatch(/unitPrice|8765\.43|buyer-ce/);
     const catalog = await request.get("/sysotto-api/catalog/");
-    expect(await catalog.text()).not.toMatch(/unitPrice|8765\.43/);
+    expect(await catalog.text()).not.toMatch(/unitPrice|availableQuantity|8765\.43/);
     const anonymous = await request.get("/sysotto-api/session/");
     expect(anonymous.status()).toBe(401);
     expect(await anonymous.text()).not.toContain("prices");
@@ -242,28 +252,18 @@ test.describe("Fluxo de Compra e Checkout WhatsApp — Rainha das Polpas", () =>
     await expect(account).not.toBeVisible();
 
     await product.getByRole("button", { name: "Adicionar Polpa de Mangaba ao carrinho" }).click();
+    await expect(account.getByText(/Entre ou cadastre-se para consultar a disponibilidade/)).toBeVisible();
+    await expect(account.getByRole("button", { name: /Ceará|São Paulo|Simular|Alternar p\// })).toHaveCount(0);
+    await login(page, "maria.ce@exemplo.com");
+    const detail = page.getByRole("dialog", { name: "Polpa de Mangaba" });
+    await expect(detail).toBeVisible();
+    await detail.getByRole("button", { name: "Adicionar ao Carrinho" }).click();
     const cart = page.getByRole("dialog", { name: "Seu Pedido (1)" });
     const total = cart.locator("footer strong");
-    await expect(total).toHaveText("Sob consulta");
-    await expect(cart.getByRole("list", { name: "Itens do pedido" })).not.toContainText("R$");
-    await expect(cart.getByRole("button", { name: "Finalizar Pedido" })).toBeEnabled();
 
-    async function enter(email: string) {
-      await cart.getByRole("button", { name: "Entrar / Cadastrar" }).click();
-      await expect(account.getByRole("button", { name: /Ceará|São Paulo|Simular|Alternar p\// })).toHaveCount(0);
-      await login(page, email);
-    }
-
-    async function logout() {
-      await cart.getByRole("button", { name: "Minha conta" }).click();
-      await account.getByRole("button", { name: "Sair da conta" }).click();
-      await expect(total).toHaveText("Sob consulta");
-      await expect(cart.getByRole("list", { name: "Itens do pedido" })).not.toContainText("R$");
-    }
-
-    await enter("maria.ce@exemplo.com");
     await expect(cart.getByText(/Tabela Regional: Ceará/)).toBeVisible();
     await expect(total).toHaveText(/16,50/);
+    await expect(cart.getByText("10 pacotes disponíveis")).toBeVisible();
     const session = await page.request.get("/sysotto-api/session/?region=SP", { headers: { "X-Region": "SP" } });
     expect(session.headers()["cache-control"]).toBe("private, no-store, no-cache, must-revalidate");
     expect(session.headers().vary).toContain("Cookie, Authorization");
@@ -284,13 +284,17 @@ test.describe("Fluxo de Compra e Checkout WhatsApp — Rainha das Polpas", () =>
     const rejected = page.waitForResponse("**/sysotto-api/checkout/");
     await cart.getByRole("button", { name: "Finalizar Pedido" }).click();
     expect((await rejected).status()).toBe(401);
-    await expect(total).toHaveText("Sob consulta");
+    await expect(cart).toBeHidden();
 
-    await enter("carlos.sp@exemplo.com");
+    await page.getByRole("banner").getByRole("button", { name: "Entrar / Cadastrar", exact: true }).click();
+    await login(page, "carlos.sp@exemplo.com");
     await expect(cart.getByText(/Tabela Regional: São Paulo/)).toBeVisible();
     await expect(total).toHaveText(/22,00/);
-    await logout();
-    await expect(cart.getByText("(1 pacote)", { exact: true })).toBeVisible();
+    await expect(cart.getByText("6 pacotes disponíveis")).toBeVisible();
+    await cart.getByRole("button", { name: "Minha conta" }).click();
+    await account.getByRole("button", { name: "Sair da conta" }).click();
+    await expect(cart).toBeHidden();
+    await expect(product.getByText(/pacotes disponíveis/)).toHaveCount(0);
     expect((await page.request.get("/sysotto-api/session/")).status()).toBe(401);
     const storage = await page.evaluate(() => Object.entries(localStorage));
     expect(JSON.stringify(storage)).not.toMatch(/unitPrice|subtotal|maria|carlos|16\.5|refreshToken/);

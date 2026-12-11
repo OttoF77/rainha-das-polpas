@@ -40,7 +40,7 @@ test("1. Nenhum preço aparece no catálogo público, cards ou modal de detalhes
   );
 });
 
-test("2. Cliente sem login monta e mantém o carrinho, mas não visualiza preços (preços sob consulta)", () => {
+test("2. Itens persistidos sem tabela regional ficam sem preços calculados", () => {
   const mangaba = PRODUCTS.find((p) => p.id === "mangaba")!;
   const abacaxi = PRODUCTS.find((p) => p.id === "abacaxi")!;
 

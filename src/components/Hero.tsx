@@ -8,7 +8,7 @@ export function Hero({ onViewPrices, isAuthenticated }: { onViewPrices: () => vo
         <div>
           <p className="mb-3 inline-flex items-center gap-2 rounded-full bg-emerald-100 px-3 py-1.5 text-xs font-bold text-emerald-900">
             <span className="size-2 rounded-full bg-fruit-salad" aria-hidden="true" />
-            13 Sabores Oficiais • Direto da Fábrica
+            13 Sabores • Direto da Fábrica
           </p>
           <h1 className="mb-3 font-display text-[clamp(28px,3.6vw,42px)] leading-[1.12] font-extrabold text-sysotto-navy-dark">
             Vitrine de Polpas{" "}

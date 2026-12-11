@@ -7,13 +7,15 @@ import { buildWhatsAppUrl } from "@/lib/whatsapp";
 interface ProductCardProps {
   product: Product;
   maxQuantity?: number;
+  showStock?: boolean;
   onSelect: (product: Product) => void;
   onAddToCart?: (product: Product) => void;
+  onPurchaseLogin?: () => void;
   onViewPrices?: () => void;
   isAuthenticated?: boolean;
 }
 
-export function ProductCard({ product, maxQuantity = product.availableQuantity ?? 0, onSelect, onAddToCart, onViewPrices, isAuthenticated }: ProductCardProps) {
+export function ProductCard({ product, maxQuantity = product.availableQuantity ?? 0, onSelect, onAddToCart, onPurchaseLogin, onViewPrices, isAuthenticated, showStock }: ProductCardProps) {
   const purchaseClassName = "touch-target gap-1 rounded-[10px] bg-store-green px-2 py-2 text-center text-[13px] font-bold text-white transition-colors hover:bg-fern-green disabled:opacity-60";
 
   return (
@@ -40,11 +42,13 @@ export function ProductCard({ product, maxQuantity = product.availableQuantity ?
           {product.descricaoCurta}
         </p>
 
-        <p className="mt-2 text-xs font-semibold text-store-secondary">
-          {maxQuantity === 0 && (product.availableQuantity ?? 0) > 0
-            ? "Limite atingido no carrinho"
-            : availabilityLabel(product.availableQuantity)}
-        </p>
+        {showStock && (
+          <p className="mt-2 text-xs font-semibold text-store-secondary">
+            {maxQuantity === 0 && (product.availableQuantity ?? 0) > 0
+              ? "Limite atingido no carrinho"
+              : availabilityLabel(product.availableQuantity)}
+          </p>
+        )}
 
         <div className="mt-auto space-y-2.5 pt-3">
           {onViewPrices && (
@@ -67,11 +71,11 @@ export function ProductCard({ product, maxQuantity = product.availableQuantity ?
               Detalhes
             </button>
 
-            {onAddToCart || maxQuantity === 0 ? (
+            {onPurchaseLogin || onAddToCart || maxQuantity === 0 ? (
               <button
                 type="button"
-                disabled={maxQuantity === 0}
-                onClick={() => onAddToCart?.(product)}
+                disabled={!onPurchaseLogin && maxQuantity === 0}
+                onClick={onPurchaseLogin ?? (() => onAddToCart?.(product))}
                 className={purchaseClassName}
                 aria-label={`Adicionar ${product.nome} ao carrinho`}
               >

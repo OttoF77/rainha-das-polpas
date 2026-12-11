@@ -32,7 +32,7 @@ test("Contratos Normativos de UI e Guardrails (Footer, Navbar, Canal Único)", (
     "components/CartDrawer.tsx",
     "components/FloatingWhatsAppButton.tsx",
     "components/Footer.tsx",
-    "components/CustomerAccountModal.tsx",
+    "components/CustomerAccount.tsx",
     "components/Navbar.tsx",
     "components/ProductCard.tsx",
     "components/ProductDetailModal.tsx",

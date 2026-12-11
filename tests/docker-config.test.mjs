@@ -7,16 +7,20 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 
-test("Infraestrutura Docker local (Dockerfile, Compose, .dockerignore e run-docker.sh)", () => {
+test("Infraestrutura Docker local (Dockerfile, Compose, .dockerignore, docker-up.sh e docker-down.sh)", () => {
   const dockerfilePath = path.join(rootDir, "Dockerfile");
   const dockerignorePath = path.join(rootDir, ".dockerignore");
   const composePath = path.join(rootDir, "docker-compose.yml");
-  const scriptPath = path.join(rootDir, "run-docker.sh");
+  const upScriptPath = path.join(rootDir, "docker-up.sh");
+  const downScriptPath = path.join(rootDir, "docker-down.sh");
+  const legacyScriptPath = path.join(rootDir, "run-docker.sh");
 
   assert.ok(fs.existsSync(dockerfilePath), "Dockerfile deve existir");
   assert.ok(fs.existsSync(dockerignorePath), ".dockerignore deve existir");
   assert.ok(fs.existsSync(composePath), "docker-compose.yml deve existir");
-  assert.ok(fs.existsSync(scriptPath), "run-docker.sh deve existir");
+  assert.ok(fs.existsSync(upScriptPath), "docker-up.sh deve existir");
+  assert.ok(fs.existsSync(downScriptPath), "docker-down.sh deve existir");
+  assert.ok(!fs.existsSync(legacyScriptPath), "run-docker.sh não deve mais existir");
 
   const dockerfile = fs.readFileSync(dockerfilePath, "utf-8");
   assert.ok(dockerfile.includes("FROM node:22-slim AS builder"), "Dockerfile deve usar multi-stage com node:22-slim");
@@ -39,6 +43,7 @@ test("Infraestrutura Docker local (Dockerfile, Compose, .dockerignore e run-dock
   assert.ok(compose.includes("NEXT_PUBLIC_BASE_PATH"), "Compose deve suportar NEXT_PUBLIC_BASE_PATH");
   assert.ok(compose.includes("NEXT_PUBLIC_SITE_SLUG"), "Compose deve suportar NEXT_PUBLIC_SITE_SLUG");
   assert.ok(compose.includes("NEXT_PUBLIC_WHATSAPP_PHONE"), "Compose deve suportar NEXT_PUBLIC_WHATSAPP_PHONE");
+  assert.match(compose, /environment:\s+NODE_ENV: production\s+NEXT_PUBLIC_PORTAL_LOGIN_URL: \$\{NEXT_PUBLIC_PORTAL_LOGIN_URL-http:\/\/app\.localhost:3000\/entrar\/rainhadaspolpas\}/);
   assert.ok(compose.includes("SYSOTTO_API_UPSTREAM"), "Compose deve configurar SYSOTTO_API_UPSTREAM");
   assert.ok(compose.includes("SYSOTTO_DOCKER_NETWORK:-sysotto_sysotto-network"), "Compose deve conectar na rede externa sysotto_sysotto-network");
   assert.ok(compose.includes("external: true"), "Rede Sysotto deve ser declarada como external: true");
@@ -46,12 +51,24 @@ test("Infraestrutura Docker local (Dockerfile, Compose, .dockerignore e run-dock
   const standaloneComposePath = path.join(rootDir, "docker-compose.standalone.yml");
   assert.ok(fs.existsSync(standaloneComposePath), "docker-compose.standalone.yml deve existir");
 
-  const scriptStat = fs.statSync(scriptPath);
-  assert.ok((scriptStat.mode & 0o111) !== 0, "run-docker.sh deve possuir permissão de execução");
+  const upStat = fs.statSync(upScriptPath);
+  assert.ok((upStat.mode & 0o111) !== 0, "docker-up.sh deve possuir permissão de execução");
 
-  const script = fs.readFileSync(scriptPath, "utf-8");
-  assert.ok(script.startsWith("#!/usr/bin/env bash"), "run-docker.sh deve usar #!/usr/bin/env bash");
-  assert.ok(script.includes("set -Eeuo pipefail"), "run-docker.sh deve usar set -Eeuo pipefail");
-  assert.ok(script.includes("docker compose"), "run-docker.sh deve usar docker compose v2");
-  assert.ok(script.includes("--standalone"), "run-docker.sh deve suportar modo --standalone");
+  const downStat = fs.statSync(downScriptPath);
+  assert.ok((downStat.mode & 0o111) !== 0, "docker-down.sh deve possuir permissão de execução");
+
+  const upScript = fs.readFileSync(upScriptPath, "utf-8");
+  assert.ok(upScript.startsWith("#!/usr/bin/env bash"), "docker-up.sh deve usar #!/usr/bin/env bash");
+  assert.ok(upScript.includes("set -Eeuo pipefail"), "docker-up.sh deve usar set -Eeuo pipefail");
+  assert.ok(upScript.includes("docker compose"), "docker-up.sh deve usar docker compose v2");
+  assert.ok(upScript.includes("--standalone"), "docker-up.sh deve suportar modo --standalone");
+  assert.ok(upScript.includes("--logs"), "docker-up.sh deve suportar modo --logs");
+  assert.ok(upScript.includes("--no-build"), "docker-up.sh deve suportar modo --no-build");
+
+  const downScript = fs.readFileSync(downScriptPath, "utf-8");
+  assert.ok(downScript.startsWith("#!/usr/bin/env bash"), "docker-down.sh deve usar #!/usr/bin/env bash");
+  assert.ok(downScript.includes("set -Eeuo pipefail"), "docker-down.sh deve usar set -Eeuo pipefail");
+  assert.ok(downScript.includes("docker compose"), "docker-down.sh deve usar docker compose v2");
+  assert.ok(downScript.includes("--standalone"), "docker-down.sh deve suportar modo --standalone");
+  assert.ok(downScript.includes("--remove-orphans"), "docker-down.sh deve usar --remove-orphans");
 });

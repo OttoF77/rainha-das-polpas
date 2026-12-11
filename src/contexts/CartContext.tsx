@@ -20,7 +20,7 @@ export interface CartContextValue {
   hasUnpricedItems: boolean;
   estimatedTotal?: number;
   products: Product[];
-  refreshCatalog: () => Promise<Product[]>;
+  refreshCatalog: () => Promise<void>;
   addItem: (product: Product, quantity?: number) => boolean;
   removeItem: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
@@ -40,8 +40,7 @@ export const CartContext = createContext<CartContextValue | null>(null);
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const currentItems = useRef<CartItem[]>([]);
-  const [products, setProducts] = useState(PRODUCTS);
-  const catalog = useRef(PRODUCTS);
+  const [publicProducts, setPublicProducts] = useState(PRODUCTS);
   const pendingCatalog = useRef<Promise<Product[]> | null>(null);
   const [announcement, setAnnouncement] = useState({ text: "", revision: 0 });
   const [session, setSession] = useState<StoreSession | null>(null);
@@ -52,12 +51,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const checkoutAttempts = useRef(new Map<string, string>());
   const logoutPending = useRef(false);
 
-  const refreshCatalog = useCallback(() => {
+  const refreshPublicCatalog = useCallback(() => {
     pendingCatalog.current ??= fetchStoreCatalog().then((remote) => {
       const ids = new Set(remote.map((product) => product.id));
       const next = [...remote, ...PRODUCTS.filter((product) => !ids.has(product.id))];
-      catalog.current = next;
-      setProducts(next);
+      setPublicProducts(next);
       return next;
     }).finally(() => {
       pendingCatalog.current = null;
@@ -83,7 +81,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       setItems(restored);
       window.localStorage.removeItem(LEGACY_SESSION_KEY);
       if (stored) window.localStorage.setItem(CART_STORAGE_KEY, serializeCart(readCartSelection(stored)));
-      if (stored) void refreshCatalog().then((next) => {
+      if (stored) void refreshPublicCatalog().then((next) => {
         if (currentItems.current !== restored) return;
         const hydrated = deserializeCart(stored, next);
         currentItems.current = hydrated;
@@ -93,7 +91,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       // Storage may be unavailable.
     }
 
-    void refreshCatalog();
+    void refreshPublicCatalog();
     void refreshSession();
     function onStorage(event: StorageEvent) {
       if (event.key !== SESSION_EVENT_KEY) return;
@@ -113,7 +111,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("focus", refreshSession);
       window.removeEventListener("pageshow", refreshSession);
     };
-  }, [refreshCatalog, refreshSession]);
+  }, [refreshPublicCatalog, refreshSession]);
 
   useEffect(() => {
     if (!session) return;
@@ -138,10 +136,23 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const table = session?.status === "ACTIVE" ? session.table : undefined;
+  const stock = table?.stock;
+  const products = publicProducts.map((product) => ({
+    ...product,
+    availableQuantity: product.sysottoProductId && stock && Object.hasOwn(stock, product.sysottoProductId)
+      ? stock[product.sysottoProductId]
+      : undefined,
+  }));
+
+  async function refreshCatalog() {
+    await Promise.all([refreshPublicCatalog(), refreshSession()]);
+  }
+
   function addItem(product: Product, quantity = 1) {
-    const currentProduct = catalog.current.find(({ id }) => id === product.id);
+    const currentProduct = products.find(({ id }) => id === product.id);
     const currentQuantity = currentItems.current.find(({ productId }) => productId === product.id)?.quantity ?? 0;
-    if (!currentProduct || !validQuantity(quantity) || !validQuantity(currentQuantity + quantity)
+    if (!session || !currentProduct || !validQuantity(quantity) || !validQuantity(currentQuantity + quantity)
       || currentQuantity + quantity > (currentProduct.availableQuantity ?? 0)) {
       return false;
     }
@@ -155,13 +166,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }
 
   function removeItem(productId: string) {
+    if (!session) return;
     commitItems(currentItems.current.filter((item) => item.productId !== productId));
   }
 
   function updateQuantity(productId: string, quantity: number) {
     const item = currentItems.current.find((entry) => entry.productId === productId);
-    const available = catalog.current.find(({ id }) => id === productId)?.availableQuantity ?? 0;
-    if (item && (quantity <= item.quantity || quantity <= available)) {
+    const available = products.find(({ id }) => id === productId)?.availableQuantity ?? 0;
+    if (session && item && (quantity <= item.quantity || quantity <= available)) {
       commitItems(updateCartQuantity(currentItems.current, productId, quantity));
     }
   }
@@ -239,7 +251,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return result;
   }
 
-  const table = session?.status === "ACTIVE" ? session.table : undefined;
   const prices = table && Object.fromEntries(products.flatMap(({ id, sysottoProductId }) =>
     sysottoProductId && Object.hasOwn(table.prices, sysottoProductId) ? [[id, table.prices[sysottoProductId]]] : []));
   const pricedItems = applyRegionalPrices(items, prices);
@@ -247,7 +258,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   return (
     <CartContext.Provider value={{
       items: pricedItems, products, refreshCatalog, ...cartTotals(pricedItems), addItem, removeItem, updateQuantity,
-      clearCart: () => commitItems([]), session, isAuthenticated: !!session, pricingMessage,
+      clearCart: () => { if (session) commitItems([]); }, session, isAuthenticated: !!session, pricingMessage,
       refreshSession, logout, prepareOrder,
       login: (email, password) => authenticate({ email, password }),
       verifyMfa: (code) => authenticate({ code }),

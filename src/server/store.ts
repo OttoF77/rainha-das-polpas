@@ -87,7 +87,10 @@ function priceTable(data: RegionalPriceTable): RegionalPriceTable {
   const { state, stateName, effectiveDate, includesRegionalFreight } = data;
   const prices = Object.fromEntries(Object.entries(data.prices).filter(([, value]) =>
     typeof value === "number" && Number.isSafeInteger(Math.round(value * 100)) && value >= 0));
-  return { state, stateName, effectiveDate, includesRegionalFreight, prices };
+  const stock = data.stock && typeof data.stock === "object" && !Array.isArray(data.stock)
+    ? Object.fromEntries(Object.entries(data.stock).filter(([, quantity]) => Number.isSafeInteger(quantity) && quantity >= 0))
+    : undefined;
+  return { state, stateName, effectiveDate, includesRegionalFreight, prices, stock };
 }
 
 async function verifyBuyer(token?: string, request?: NextRequest): Promise<StoreSession | null> {
@@ -163,8 +166,9 @@ async function createSession(request: NextRequest, response: Response) {
   return sessionCookie(request, result, data.accessToken, session.expiresAt);
 }
 
-export function publicCatalog() {
-  return getCatalogProducts({ baseUrl: upstream() });
+export async function publicCatalog() {
+  const products = await getCatalogProducts({ baseUrl: upstream() });
+  return products.map((product) => ({ ...product, availableQuantity: undefined }));
 }
 
 function parseOrder(value: Partial<StoreOrder> | null): StoreOrder | null {
@@ -188,11 +192,12 @@ export async function summarize(request: NextRequest, submit: boolean) {
   if (!session) return unauthorized();
   if (session.status !== "ACTIVE") return reply({ session, message: session.message }, 422);
   const { table } = session;
+  const { stock } = table;
   const productById = new Map(products.map((product) => [product.sysottoProductId, product]));
   let items: CartItem[] = [];
   for (const { productId, quantity } of order.items) {
     const product = productById.get(productId);
-    if (!product || quantity > (product.availableQuantity ?? 0)) {
+    if (!product || !stock || !Object.hasOwn(stock, productId) || quantity > stock[productId]) {
       return reply({ session, stockConflict: true, message: "O estoque mudou. Confira os itens do carrinho." }, 409);
     }
     const price = Object.hasOwn(table.prices, productId) ? table.prices[productId] : undefined;

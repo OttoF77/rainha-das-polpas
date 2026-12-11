@@ -9,7 +9,7 @@ registerHooks({ resolve(specifier, context, nextResolve) {
 } });
 import { JSDOM } from "jsdom";
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost" });
-Object.assign(globalThis, { React, window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, HTMLDialogElement: dom.window.HTMLDialogElement, IS_REACT_ACT_ENVIRONMENT: true });
+Object.assign(globalThis, { React, window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, HTMLDialogElement: dom.window.HTMLDialogElement, MutationObserver: dom.window.MutationObserver, self: dom.window, IS_REACT_ACT_ENVIRONMENT: true });
 Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
 dom.window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); this.querySelector<HTMLElement>("button")?.focus(); };
 dom.window.HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
@@ -19,6 +19,8 @@ const { useCart } = await import("../src/hooks/useCart");
 const { ProductGrid } = await import("../src/components/ProductGrid");
 const { CartDrawer } = await import("../src/components/CartDrawer");
 const { CustomerAccountModal } = await import("../src/components/CustomerAccountModal");
+const { default: Home } = await import("../src/app/page");
+const { default: BuyerLoginPage } = await import("../src/app/entrar/page");
 const { Navbar } = await import("../src/components/Navbar");
 const { PRODUCTS } = await import("../src/data/products");
 const { CART_STORAGE_KEY } = await import("../src/lib/cart");
@@ -37,6 +39,7 @@ beforeEach(() => {
       email = null;
       return Response.json({ success: true });
     }
+    if (route === "/sysotto-api/orders/?page=1") return Response.json({ orders: [] });
     if (route.endsWith("/checkout/")) return salesResponse(input, init);
     if (route.endsWith("/session/") || route.endsWith("/login/")) {
       if (!email) return Response.json({}, { status: 401 });
@@ -44,7 +47,10 @@ beforeEach(() => {
       return Response.json({ session: {
         user: { id: email, email, name: "Ana" },
         expiresAt: Date.now() + 120000, status: "ACTIVE",
-        table: { state, stateName: state, includesRegionalFreight: true, prices: { "sysotto-mangaba": state === "CE" ? 16.5 : 22 } },
+        table: { state, stateName: state, includesRegionalFreight: true, prices: { "sysotto-mangaba": state === "CE" ? 16.5 : 22 },
+          stock: Object.fromEntries(Object.entries(stock).map(([id, quantity]) =>
+            [`sysotto-${id}`, id === "mangaba" && state === "SP" ? 5 : quantity])),
+        },
       } });
     }
     assert.match(route, /\/catalog\/$/);
@@ -52,7 +58,7 @@ beforeEach(() => {
       products: PRODUCTS.map((product) => ({
         ...product,
         sysottoProductId: `sysotto-${product.id}`,
-        availableQuantity: stock[product.id],
+        availableQuantity: 99,
       })),
     });
   };
@@ -63,10 +69,10 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-async function waitForCatalog() {
+async function waitForCatalog(enabled = true) {
   await waitFor(() => {
     const button = screen.getByRole<HTMLButtonElement>("button", { name: "Adicionar Polpa de Abacaxi ao carrinho" });
-    assert.equal(button.disabled, false);
+    assert.equal(button.disabled, !enabled);
   });
 }
 function Harness({ unpriced = false }: { unpriced?: boolean }) {
@@ -87,7 +93,7 @@ function Harness({ unpriced = false }: { unpriced?: boolean }) {
 }
 test("renderiza 13 sabores, busca sem acentos e compõe filtros", async () => {
   render(<CartProvider><Harness /></CartProvider>);
-  await waitForCatalog();
+  await waitForCatalog(false);
   assert.equal(screen.getAllByRole("article").length, 13);
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "  MANGABA " } });
   assert.equal(screen.getAllByRole("article").length, 1);
@@ -106,6 +112,7 @@ test("renderiza 13 sabores, busca sem acentos e compõe filtros", async () => {
   assert.ok(screen.getByRole("heading", { name: "Polpa de Graviola" }));
 });
 test("modal adiciona quantidade e drawer altera, remove, limpa e envia resumo", async () => {
+  email = "maria.ce@exemplo.com";
   render(<CartProvider><Harness unpriced /></CartProvider>);
   await waitForCatalog();
   const trigger = screen.getByRole("button", { name: "Detalhes de Polpa de Mangaba" });
@@ -113,6 +120,7 @@ test("modal adiciona quantidade e drawer altera, remove, limpa e envia resumo", 
   const dialog = screen.getByRole("dialog");
   assert.equal(dialog.getAttribute("aria-labelledby"), "modal-product-title");
   assert.ok(screen.getByRole("table"));
+  assert.ok(within(dialog).getByText("10 pacotes disponíveis"));
   fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "2.5" } });
   assert.equal((screen.getByRole("button", { name: "Adicionar ao Carrinho" }) as HTMLButtonElement).disabled, true);
   fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "3" } });
@@ -124,17 +132,6 @@ test("modal adiciona quantidade e drawer altera, remove, limpa e envia resumo", 
   fireEvent.click(screen.getByRole("button", { name: "Carrinho 4 pacotes" }));
   const drawer = within(screen.getByRole("dialog", { name: "Seu Pedido (4)" }));
   assert.ok(drawer.getByText("Sob consulta", { selector: "strong" }));
-  fireEvent.change(screen.getByLabelText("Nome para o pedido"), { target: { value: "Ana" } });
-  let anonymousOrder = "";
-  Object.defineProperty(navigator, "clipboard", {
-    configurable: true,
-    value: { writeText: async (value: string) => { anonymousOrder = value; } },
-  });
-  await act(async () => fireEvent.click(drawer.getByRole("button", { name: "Copiar resumo do pedido" })));
-  assert.match(anonymousOrder, /Nome: Ana/);
-  assert.doesNotMatch(anonymousOrder, /R\$/);
-  assert.doesNotMatch(drawer.getByRole("list", { name: "Itens do pedido" }).textContent!, /R\$/);
-  assert.match(anonymousOrder, /Forma de pagamento: PIX/);
   assert.ok(screen.getByText("PIX"));
   assert.equal(screen.queryByRole("radio", { name: /Cartão|Dinheiro/ }), null);
   assert.equal(screen.queryByRole("button", { name: /Ceará|São Paulo|Simular|Alternar p\// }), null);
@@ -154,7 +151,7 @@ test("modal adiciona quantidade e drawer altera, remove, limpa e envia resumo", 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Sair da conta" })));
   }
 
-  await login("maria.ce@exemplo.com");
+  assert.ok(drawer.getAllByText("10 pacotes disponíveis").length > 0);
 
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Remover Polpa de Acerola" }));
@@ -169,19 +166,24 @@ test("modal adiciona quantidade e drawer altera, remove, limpa e envia resumo", 
 
   await logout();
   assert.ok(drawer.getByText("Sob consulta", { selector: "strong" }));
+  assert.equal(drawer.queryByText(/pacotes disponíveis/), null);
   await login("carlos.sp@exemplo.com");
+  assert.ok(drawer.getByText("5 pacotes disponíveis"));
   assert.ok(drawer.getByText(/66,00/, { selector: "strong" }));
 
   // Sair da conta invalida imediatamente preços anteriores mantendo itens
   await logout();
   assert.ok(drawer.getByText("Sob consulta", { selector: "strong" }));
+  assert.equal(drawer.queryByText(/pacotes disponíveis/), null);
 
+  await login("maria.ce@exemplo.com");
   fireEvent.click(screen.getByRole("button", { name: "Limpar carrinho" }));
   assert.ok(screen.getByText(/Seu carrinho está vazio/));
   fireEvent(screen.getByRole("dialog"), new dom.window.Event("cancel", { bubbles: false, cancelable: true }));
   assert.equal(screen.queryByRole("dialog"), null);
 });
 test("hidrata carrinho ao remontar e continua com armazenamento indisponível", async () => {
+  email = "maria.ce@exemplo.com";
   const view = render(<CartProvider><Harness /></CartProvider>);
   await waitForCatalog();
   fireEvent.click(screen.getByRole("button", { name: "Adicionar Polpa de Abacaxi ao carrinho" }));
@@ -212,7 +214,7 @@ test("remove preços e sessão legados do armazenamento ao montar", async () => 
     ],
   }));
   render(<CartProvider><Harness /></CartProvider>);
-  await waitForCatalog();
+  await waitForCatalog(false);
   assert.equal(window.localStorage.getItem(legacySession), null);
   assert.deepEqual(JSON.parse(window.localStorage.getItem(CART_STORAGE_KEY)!), {
     version: 1, items: [
@@ -237,7 +239,13 @@ test("bloqueia itens esgotados e saldo desconhecido e preserva o carrinho em con
   };
 
   render(<CartProvider><Harness /></CartProvider>);
-  await waitForCatalog();
+  await waitForCatalog(false);
+  assert.equal(screen.queryByText(/esgotado|estoque indisponível|pacotes disponíveis/i), null);
+  fireEvent.click(screen.getByRole("button", { name: "Entrar / Cadastrar" }));
+  const account = within(screen.getByRole("dialog", { name: "Área do Cliente" }));
+  fireEvent.change(account.getByLabelText("E-mail cadastrado"), { target: { value: "maria.ce@exemplo.com" } });
+  fireEvent.change(account.getByLabelText("Senha"), { target: { value: "senha-de-teste" } });
+  await act(async () => fireEvent.click(account.getByRole("button", { name: "Entrar e liberar preços da região" })));
   const addAcerola = screen.getByRole<HTMLButtonElement>("button", { name: "Adicionar Polpa de Acerola ao carrinho" });
   assert.equal(addAcerola.disabled, true);
   assert.equal(screen.getByRole<HTMLButtonElement>("button", { name: "Adicionar Polpa de Cajá ao carrinho" }).disabled, true);
@@ -258,11 +266,6 @@ test("bloqueia itens esgotados e saldo desconhecido e preserva o carrinho em con
   fireEvent.click(screen.getByRole("button", { name: "Carrinho 2 pacotes" }));
   assert.equal(screen.getByRole<HTMLButtonElement>("button", { name: "Aumentar quantidade de Polpa de Mangaba" }).disabled, true);
   fireEvent.change(screen.getByLabelText("Nome para o pedido"), { target: { value: "Ana" } });
-  fireEvent.click(screen.getByRole("button", { name: "Finalizar Pedido" }));
-  const account = within(screen.getByRole("dialog", { name: "Área do Cliente" }));
-  fireEvent.change(account.getByLabelText("E-mail cadastrado"), { target: { value: "maria.ce@exemplo.com" } });
-  fireEvent.change(account.getByLabelText("Senha"), { target: { value: "senha-de-teste" } });
-  await act(async () => fireEvent.click(account.getByRole("button", { name: "Entrar e liberar preços da região" })));
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Finalizar Pedido" })));
   assert.equal(submissions, 1);
   assert.match(screen.getByRole("alert").textContent!, /estoque mudou/);
@@ -272,4 +275,40 @@ test("bloqueia itens esgotados e saldo desconhecido e preserva o carrinho em con
   assert.equal(checkout.disabled, true);
   fireEvent.click(screen.getByRole("button", { name: "Diminuir quantidade de Polpa de Mangaba" }));
   assert.equal(checkout.disabled, false);
+});
+
+test("rodapé aponta diretamente para a Área da Equipe configurada em runtime", async (t) => {
+  const portalUrl = "https://app.staging.sysotto.com/entrar/rainhadaspolpas";
+  const previous = process.env.NEXT_PUBLIC_PORTAL_LOGIN_URL;
+  t.after(() => {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_PORTAL_LOGIN_URL;
+    else process.env.NEXT_PUBLIC_PORTAL_LOGIN_URL = previous;
+  });
+  process.env.NEXT_PUBLIC_PORTAL_LOGIN_URL = portalUrl;
+  const view = render(<Home />);
+  await waitForCatalog();
+  assert.equal(screen.getByRole("link", { name: "Área da Equipe" }).getAttribute("href"), portalUrl);
+
+  process.env.NEXT_PUBLIC_PORTAL_LOGIN_URL = "";
+  view.rerender(<Home />);
+  assert.equal(screen.queryByRole("link", { name: "Área da Equipe" }), null);
+});
+
+test("rota dedicada autentica o comprador pelo BFF e permite encerrar a sessão", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", globalThis.fetch);
+  render(<BuyerLoginPage />);
+  assert.ok(screen.getByRole("heading", { name: "Área do Cliente", level: 1 }));
+  assert.equal(screen.queryByRole("dialog"), null);
+  assert.equal(screen.getByRole("link", { name: "Voltar à loja" }).getAttribute("href"), "/");
+
+  fireEvent.change(screen.getByLabelText("E-mail cadastrado"), { target: { value: "ana@exemplo.com" } });
+  fireEvent.change(screen.getByLabelText("Senha"), { target: { value: "senha-teste" } });
+  fireEvent.click(screen.getByRole("button", { name: "Entrar e liberar preços da região" }));
+
+  assert.ok(await screen.findByText("ana@exemplo.com"));
+  assert.ok(fetch.mock.calls.some(({ arguments: [url] }) => url === "/sysotto-api/login/"));
+
+  fireEvent.click(screen.getByRole("button", { name: "Sair da conta" }));
+  assert.equal((await screen.findByLabelText<HTMLInputElement>("Senha")).value, "");
+  assert.ok(fetch.mock.calls.some(({ arguments: [url] }) => url === "/sysotto-api/logout/"));
 });

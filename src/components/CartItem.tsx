@@ -9,7 +9,7 @@ import { useCart } from "@/hooks/useCart";
 const control = "touch-target rounded-lg border border-slate-200 bg-white text-sm font-bold hover:bg-store-muted disabled:opacity-50";
 
 export function CartItem({ item }: { item: CartItemModel }) {
-  const { products, updateQuantity, removeItem } = useCart();
+  const { products, updateQuantity, removeItem, session } = useCart();
   const available = products.find(({ id }) => id === item.productId)?.availableQuantity;
 
   return (
@@ -29,7 +29,7 @@ export function CartItem({ item }: { item: CartItemModel }) {
           <output aria-label={`Quantidade de ${item.name}`}>{item.quantity} {item.quantity === 1 ? "pacote" : "pacotes"}</output>
         </p>
         {item.unitPrice !== undefined && <p className="text-xs text-store-secondary">{formatMoney(item.unitPrice)} por pacote</p>}
-        <p className="text-xs text-store-secondary">{availabilityLabel(available)}</p>
+        {session?.status === "ACTIVE" && <p className="text-xs text-store-secondary">{availabilityLabel(available)}</p>}
       </div>
       <div className="ml-auto flex gap-1.5">
         <button type="button" className={control} aria-label={`Diminuir quantidade de ${item.name}`} onClick={() => updateQuantity(item.productId, item.quantity - 1)}>

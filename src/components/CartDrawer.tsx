@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useCart } from "@/hooks/useCart";
 import { formatMoney, type CartItem as CartItemModel } from "@/lib/cart";
-import { WHATSAPP_DISPLAY, formatWhatsAppOrderMessage, buildWhatsAppUrl, generateOrderProtocol } from "@/lib/whatsapp";
+import { WHATSAPP_DISPLAY, buildWhatsAppUrl, generateOrderProtocol } from "@/lib/whatsapp";
 import type { Product } from "@/data/products";
 import type { StoreOrder } from "@/types/regional-pricing";
 import { Modal } from "./Modal";
@@ -27,7 +27,7 @@ export function CartDrawer({ onClose, onOpenAccount }: { onClose: () => void; on
   const [receipt, setReceipt] = useState<{ protocol: string; message: string; buyer: string }>();
   const [submitting, setSubmitting] = useState(false);
   const checkoutPending = useRef(false);
-  const stockBlocked = items.some((item) => exceedsStock(item, products.find(({ id }) => id === item.productId)));
+  const stockBlocked = !!session && items.some((item) => exceedsStock(item, products.find(({ id }) => id === item.productId)));
   const [protocol] = useState(() => generateOrderProtocol());
 
   useEffect(() => {
@@ -41,50 +41,36 @@ export function CartDrawer({ onClose, onOpenAccount }: { onClose: () => void; on
     : "Sob consulta";
 
   async function submitOrder(submit: boolean) {
-    if (checkoutPending.current || stockBlocked || items.length === 0) return;
-    if (submit && !session) {
-      onOpenAccount();
-      return;
-    }
+    if (!session || checkoutPending.current || stockBlocked || items.length === 0) return;
     checkoutPending.current = true;
     setSubmitting(true);
     setCheckoutError(undefined);
     setCopyStatus(null);
     try {
-      let message: string;
-      if (session) {
-        const order: StoreOrder = {
-          protocol, deliveryMode, notes, customerName: name, location,
-          items: items.map((item) => ({
-            productId: products.find(({ id }) => id === item.productId)!.sysottoProductId!,
-            quantity: item.quantity,
-          })),
-        };
-        const result = await prepareOrder(order, submit);
-        if (!result.ok || !result.message) {
-          setCheckoutError(result.message || "Confira o carrinho e tente novamente.");
-          if (result.stockConflict) await refreshCatalog();
-          return;
-        }
-        if (submit) {
-          if (!result.protocol) {
-            setCheckoutError("Não foi possível obter o protocolo. Confira Meus Pedidos ou tente novamente.");
-            return;
-          }
-          setReceipt({ protocol: result.protocol, message: result.message, buyer: session.user.id });
-          clearCart();
-          void refreshCatalog();
-          return;
-        }
-        message = result.message;
-      } else {
-        message = formatWhatsAppOrderMessage({
-          items: items.map(({ name, quantity, unit }) => ({ name, quantity, unit })),
-          totalItems, hasUnpricedItems: true, protocol, deliveryMode, paymentMethod: "PIX", notes,
-          name, location: deliveryMode === "Entrega" ? location : undefined,
-        });
+      const order: StoreOrder = {
+        protocol, deliveryMode, notes, customerName: name, location,
+        items: items.map((item) => ({
+          productId: products.find(({ id }) => id === item.productId)!.sysottoProductId!,
+          quantity: item.quantity,
+        })),
+      };
+      const result = await prepareOrder(order, submit);
+      if (!result.ok || !result.message) {
+        setCheckoutError(result.message || "Confira o carrinho e tente novamente.");
+        if (result.stockConflict) await refreshCatalog();
+        return;
       }
-      await navigator.clipboard.writeText(message);
+      if (submit) {
+        if (!result.protocol) {
+          setCheckoutError("Não foi possível obter o protocolo. Confira Meus Pedidos ou tente novamente.");
+          return;
+        }
+        setReceipt({ protocol: result.protocol, message: result.message, buyer: session.user.id });
+        clearCart();
+        void refreshCatalog();
+        return;
+      }
+      await navigator.clipboard.writeText(result.message);
       setCopyStatus("copied");
     } catch {
       if (submit) setCheckoutError("Não foi possível confirmar o pedido. Tente novamente.");
@@ -192,7 +178,7 @@ export function CartDrawer({ onClose, onOpenAccount }: { onClose: () => void; on
           </div>
 
           {checkoutError && <p role="alert" className="text-sm text-red-700">{checkoutError}</p>}
-          {stockBlocked && (
+          {session?.status === "ACTIVE" && stockBlocked && (
             <div className="text-sm text-red-700">
               <p role="status">Confira o saldo dos itens. Reduza a quantidade ou remova os produtos indisponíveis para finalizar.</p>
               <button type="button" onClick={() => void refreshCatalog()} disabled={submitting} className="touch-target underline">

@@ -6,7 +6,11 @@ import { getAssetPath } from "@/lib/assets";
 import { WHATSAPP_DISPLAY, buildWhatsAppUrl } from "@/lib/whatsapp";
 import { Modal } from "./Modal";
 
-export function Footer({ onOpenAccount, isAuthenticated }: { onOpenAccount: () => void; isAuthenticated: boolean }) {
+export function Footer({ onOpenAccount, isAuthenticated, portalLoginUrl }: {
+  onOpenAccount: () => void;
+  isAuthenticated: boolean;
+  portalLoginUrl?: string;
+}) {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const footerLink = "touch-target justify-start rounded-sm text-sm text-slate-200 hover:text-white focus-visible:outline-harvest-gold";
 
@@ -71,7 +75,12 @@ export function Footer({ onOpenAccount, isAuthenticated }: { onOpenAccount: () =
               Sysotto Softwares
             </a>
           </p>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2">
+            {portalLoginUrl && (
+              <a href={portalLoginUrl} className="touch-target rounded-sm hover:underline focus-visible:outline-harvest-gold">
+                Área da Equipe
+              </a>
+            )}
             <button type="button" onClick={() => setPrivacyOpen(true)} className="touch-target rounded-sm hover:underline focus-visible:outline-harvest-gold" aria-haspopup="dialog">
               Privacidade e LGPD
             </button>

@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 # ============================================================================
-# run-docker.sh - Inicia o Frontend Rainha das Polpas em Contêiner Docker
+# docker-up.sh - Inicia o Frontend Rainha das Polpas em Contêiner Docker
 # ============================================================================
 # Uso:
-#   ./run-docker.sh               # Builda e sobe conectado à rede Sysotto
-#   ./run-docker.sh --build       # Mesmo comportamento, de forma explícita
-#   ./run-docker.sh --no-build    # Sobe reutilizando a imagem existente
-#   ./run-docker.sh --standalone  # Sobe sem exigir a rede externa da Sysotto
-#   ./run-docker.sh --down        # Para e remove o contêiner
-#   ./run-docker.sh --logs        # Acompanha os logs do contêiner
+#   ./docker-up.sh               # Builda e sobe conectado à rede Sysotto
+#   ./docker-up.sh --build       # Mesmo comportamento, de forma explícita
+#   ./docker-up.sh --no-build    # Sobe reutilizando a imagem existente
+#   ./docker-up.sh --standalone  # Sobe sem exigir a rede externa da Sysotto
+#   ./docker-up.sh --logs        # Acompanha os logs do contêiner
 # ============================================================================
 
 set -Eeuo pipefail
@@ -33,9 +32,6 @@ for arg in "$@"; do
         --standalone)
             STANDALONE=true
             ;;
-        --down)
-            ACTION="down"
-            ;;
         --logs)
             ACTION="logs"
             ;;
@@ -45,7 +41,7 @@ for arg in "$@"; do
             ;;
         *)
             echo "❌ Opção desconhecida: $arg"
-            echo "   Uso: ./run-docker.sh [--build|--no-build|--standalone|--down|--logs]"
+            echo "   Uso: ./docker-up.sh [--build|--no-build|--standalone|--logs]"
             exit 2
             ;;
     esac
@@ -78,7 +74,7 @@ if ! docker info > /dev/null 2>&1; then
 
     if ! docker info > /dev/null 2>&1; then
         echo "❌ Erro: não foi possível conectar ao Docker."
-        echo "   Inicie o daemon Docker e execute novamente: ./run-docker.sh"
+        echo "   Inicie o daemon Docker e execute novamente: ./docker-up.sh"
         exit 1
     fi
 fi
@@ -115,13 +111,6 @@ fi
 # Valida a configuração do Compose (interpolando .env quando existir)
 docker compose "${COMPOSE_FILES[@]}" config -q
 
-if [[ "$ACTION" == "down" ]]; then
-    echo "🛑 Parando contêiner do frontend Rainha das Polpas..."
-    docker compose "${COMPOSE_FILES[@]}" down
-    echo "✅ Contêiner parado com sucesso."
-    exit 0
-fi
-
 if [[ "$ACTION" == "logs" ]]; then
     exec docker compose "${COMPOSE_FILES[@]}" logs -f
 fi
@@ -129,7 +118,7 @@ fi
 if [[ "$STANDALONE" == "false" ]] && ! docker network inspect "$SYSOTTO_NETWORK_VALUE" > /dev/null 2>&1; then
     echo "❌ Rede Docker compartilhada da Sysotto não encontrada: '${SYSOTTO_NETWORK_VALUE}'."
     echo "   Suba primeiro a stack da Sysotto (ex.: ./docker-up.sh no repositório Sysotto)"
-    echo "   ou execute em modo isolado: ./run-docker.sh --standalone"
+    echo "   ou execute em modo isolado: ./docker-up.sh --standalone"
     exit 1
 fi
 
@@ -139,7 +128,7 @@ echo ""
 if [[ "$FORCE_BUILD" == "true" ]]; then
     docker compose "${COMPOSE_FILES[@]}" up -d --remove-orphans --wait --wait-timeout 240 --build
 else
-    docker compose "${COMPOSE_FILES[@]}" up -d --remove-orphans --wait --wait-timeout 240
+    docker compose "${COMPOSE_FILES[@]}" up -d --remove-orphans --wait --wait-timeout 240 --no-build
 fi
 
 echo ""
@@ -156,7 +145,7 @@ else
 fi
 echo ""
 echo "📋 Comandos úteis:"
-echo "   Acompanhar logs:  ./run-docker.sh --logs"
-echo "   Parar contêiner:  ./run-docker.sh --down"
-echo "   Subir sem build:  ./run-docker.sh --no-build"
+echo "   Acompanhar logs:  ./docker-up.sh --logs"
+echo "   Parar contêiner:  ./docker-down.sh"
+echo "   Subir sem build:  ./docker-up.sh --no-build"
 echo ""

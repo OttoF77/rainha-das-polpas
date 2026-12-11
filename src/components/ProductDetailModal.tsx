@@ -12,11 +12,13 @@ import { buildWhatsAppUrl } from "@/lib/whatsapp";
 interface ProductDetailModalProps {
   product: Product;
   maxQuantity?: number;
+  showStock?: boolean;
   onClose: () => void;
+  onPurchaseLogin?: () => void;
   onAddToCart?: (product: Product, quantity?: number) => void;
 }
 
-export function ProductDetailModal({ product, maxQuantity = Math.min(999, product.availableQuantity ?? 0), onClose, onAddToCart }: ProductDetailModalProps) {
+export function ProductDetailModal({ product, maxQuantity = Math.min(999, product.availableQuantity ?? 0), onClose, onAddToCart, onPurchaseLogin, showStock }: ProductDetailModalProps) {
   const [quantity, setQuantity] = useState("1");
   const amount = Number(quantity);
   const canAdd = validQuantity(amount) && amount <= maxQuantity;
@@ -115,12 +117,18 @@ export function ProductDetailModal({ product, maxQuantity = Math.min(999, produc
         </div>
 
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-white p-4">
-          <p className="w-full text-sm font-semibold text-store-secondary">
-            {maxQuantity === 0 && (product.availableQuantity ?? 0) > 0
-              ? "Limite atingido no carrinho"
-              : availabilityLabel(product.availableQuantity)}
-          </p>
-          {onAddToCart && (
+          {showStock && (
+            <p className="w-full text-sm font-semibold text-store-secondary">
+              {maxQuantity === 0 && (product.availableQuantity ?? 0) > 0
+                ? "Limite atingido no carrinho"
+                : availabilityLabel(product.availableQuantity)}
+            </p>
+          )}
+          {onPurchaseLogin ? (
+            <button type="button" onClick={onPurchaseLogin} className="touch-target flex-1 rounded-lg bg-store-green px-3 py-2 text-sm font-bold text-white hover:bg-fern-green">
+              Entrar ou cadastrar para comprar
+            </button>
+          ) : onAddToCart && (
             <>
               <div className="inline-flex rounded-[10px] border border-slate-200">
                 <button type="button" disabled={maxQuantity === 0 || amount === 1} onClick={() => setQuantity(String(Math.max(1, Math.min(maxQuantity, Math.floor(amount) - 1))))} className="touch-target rounded-l-[10px] bg-store-muted text-lg font-bold" aria-label="Diminuir quantidade">

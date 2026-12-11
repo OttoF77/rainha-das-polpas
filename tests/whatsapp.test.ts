@@ -157,7 +157,8 @@ test("10. Contratos e elementos de pré-checkout do CartDrawer", () => {
   assert.ok(content.includes("Copiar Resumo"), "Deve conter botão secundário de copiar pedido");
   assert.ok(content.includes("navigator.clipboard"), "Deve utilizar clipboard API para copiar o resumo");
   assert.ok(content.includes("deliveryMode"), "Deve conter seletor de modalidade Entrega/Retirada");
-  assert.match(content, /paymentMethod: "PIX"/);
+  const store = fs.readFileSync(path.join(rootDir, "src/server/store.ts"), "utf-8");
+  assert.match(store, /paymentMethod: "PIX"/);
   assert.doesNotMatch(content, /Cartão|Dinheiro|Simular cliente|Alternar p\//);
-  assert.ok(content.includes("formatWhatsAppOrderMessage"), "Deve utilizar formatador canônico");
+  assert.ok(store.includes("formatWhatsAppOrderMessage"), "O servidor deve utilizar o formatador canônico");
 });

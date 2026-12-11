@@ -79,6 +79,7 @@ createServer(async (request, response) => {
     const state = buyers[email].state as keyof typeof prices;
     return send(200, {
       state, stateName: prices[state].name, effectiveDate: "2026-10-01", includesRegionalFreight: true,
+      stock: Object.fromEntries(PRODUCTS.map(({ id }) => [fixtureProductId(id), state === "CE" ? 10 : 6])),
       prices: { [fixtureProductId("mangaba")]: prices[state].mangaba, [fixtureProductId("abacaxi")]: 12.34 },
     });
   }

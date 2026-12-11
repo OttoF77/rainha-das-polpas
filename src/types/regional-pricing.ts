@@ -10,6 +10,7 @@ export interface RegionalPriceTable {
   effectiveDate: string;
   includesRegionalFreight: boolean;
   prices: Record<string, number>;
+  stock?: Record<string, number>;
 }
 
 export type StoreSession = {

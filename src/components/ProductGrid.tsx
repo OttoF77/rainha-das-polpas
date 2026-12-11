@@ -12,11 +12,15 @@ interface ProductGridProps {
   onClearSearch?: () => void;
   onViewPrices?: () => void;
   isAuthenticated?: boolean;
+  onPurchaseLogin?: () => void;
+  hideDetails?: boolean;
   onAddToCart?: (product: Product, quantity?: number) => void;
 }
 
-export function ProductGrid({ search = "", onClearSearch, onViewPrices, isAuthenticated, onAddToCart }: ProductGridProps) {
-  const { products, items, refreshCatalog } = useCart();
+export function ProductGrid({ search = "", onClearSearch, onViewPrices, isAuthenticated, onPurchaseLogin, hideDetails, onAddToCart }: ProductGridProps) {
+  const { products, items, refreshCatalog, session } = useCart();
+  const showStock = session?.status === "ACTIVE";
+  const requireLogin = session ? undefined : onPurchaseLogin;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const selectedProduct = products.find(({ id }) => id === selectedId);
@@ -79,7 +83,7 @@ export function ProductGrid({ search = "", onClearSearch, onViewPrices, isAuthen
               </button>
             ))}
           </div>
-          {products.some(({ availableQuantity }) => availableQuantity === undefined) && (
+          {showStock && products.some(({ availableQuantity }) => availableQuantity === undefined) && (
             <button
               type="button"
               disabled={refreshing}
@@ -125,19 +129,26 @@ export function ProductGrid({ search = "", onClearSearch, onViewPrices, isAuthen
               onSelect={({ id }) => setSelectedId(id)}
               maxQuantity={remaining(product)}
               onAddToCart={onAddToCart}
+              onPurchaseLogin={requireLogin && (() => {
+                setSelectedId(product.id);
+                requireLogin();
+              })}
               onViewPrices={onViewPrices}
               isAuthenticated={isAuthenticated}
+              showStock={showStock}
             />
           ))}
         </div>
 
         {/* Modal */}
-        {selectedProduct && <ProductDetailModal
+        {selectedProduct && !hideDetails && <ProductDetailModal
           key={selectedProduct.id}
           product={selectedProduct}
+          showStock={showStock}
           maxQuantity={remaining(selectedProduct)}
           onClose={() => setSelectedId(null)}
           onAddToCart={onAddToCart}
+          onPurchaseLogin={requireLogin}
         />}
       </div>
     </section>
