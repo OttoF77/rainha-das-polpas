@@ -130,6 +130,134 @@ export async function login(request: NextRequest) {
   return createSession(request, response);
 }
 
+const BRAZILIAN_STATES = new Set([
+  "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG",
+  "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
+]);
+
+function trimmedString(value: unknown, maxLength: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > maxLength) return undefined;
+  return trimmed;
+}
+
+export async function registerBuyer(request: NextRequest) {
+  const input = await request.json().catch(() => null);
+  if (!input || typeof input !== "object") {
+    return reply({ message: "Confira os dados do cadastro e tente novamente." }, 400);
+  }
+  if (input.acceptTerms !== true) {
+    return reply({ message: "É necessário aceitar os Termos de Uso e Política de Privacidade." }, 400);
+  }
+
+  const personType = input.personType === "PF" || input.personType === "PJ" ? input.personType : null;
+  if (!personType) {
+    return reply({ message: "Selecione Pessoa Física (PF) ou Pessoa Jurídica (PJ)." }, 400);
+  }
+
+  const email = trimmedString(input.email, 254)?.toLowerCase();
+  const phonePrimary = trimmedString(input.phonePrimary, 30);
+  const password = typeof input.password === "string" ? input.password : "";
+  if (!email || !email.includes("@")) {
+    return reply({ message: "Informe um e-mail válido." }, 400);
+  }
+  if (!phonePrimary) {
+    return reply({ message: "Informe um telefone ou WhatsApp para contato." }, 400);
+  }
+  if (!password || password.length > 1024) {
+    return reply({ message: "Informe uma senha válida." }, 400);
+  }
+
+  const addressInput = input.address && typeof input.address === "object" ? input.address : null;
+  const zipCode = trimmedString(addressInput?.zipCode, 20);
+  const street = trimmedString(addressInput?.street, 200);
+  const number = trimmedString(addressInput?.number, 30);
+  const complement = trimmedString(addressInput?.complement, 120) ?? null;
+  const neighborhood = trimmedString(addressInput?.neighborhood, 120);
+  const city = trimmedString(addressInput?.city, 120);
+  const state = trimmedString(addressInput?.state, 2)?.toUpperCase();
+  if (!zipCode || !street || !number || !neighborhood || !city || !state || !BRAZILIAN_STATES.has(state)) {
+    return reply({ message: "Preencha o endereço completo de entrega com UF válida." }, 400);
+  }
+
+  const payload = {
+    personType,
+    fullName: personType === "PF" ? trimmedString(input.fullName, 160) ?? null : null,
+    cpf: personType === "PF" ? trimmedString(input.cpf, 20) ?? null : null,
+    birthDate: personType === "PF" ? trimmedString(input.birthDate, 10) ?? null : null,
+    cnpj: personType === "PJ" ? trimmedString(input.cnpj, 25) ?? null : null,
+    corporateName: personType === "PJ" ? trimmedString(input.corporateName, 180) ?? null : null,
+    tradeName: personType === "PJ" ? trimmedString(input.tradeName, 180) ?? null : null,
+    stateRegistration: personType === "PJ" ? trimmedString(input.stateRegistration, 40) ?? null : null,
+    stateRegistrationIsExempt: personType === "PJ" && Boolean(input.stateRegistrationIsExempt),
+    responsiblePersonName: null,
+    responsiblePersonCpf: null,
+    responsiblePersonRole: null,
+    email,
+    phonePrimary,
+    phoneSecondary: trimmedString(input.phoneSecondary, 30) ?? null,
+    address: { zipCode, street, number, complement, neighborhood, city, state },
+    billingPreferredChannel: null,
+    billingContactName: null,
+    billingContactPhone: null,
+    billingContactEmail: null,
+    password,
+    acceptTerms: true,
+  };
+
+  if (personType === "PF" && (!payload.fullName || !payload.cpf)) {
+    return reply({ message: "Informe o nome completo e o CPF." }, 400);
+  }
+  if (personType === "PJ" && (!payload.cnpj || !payload.corporateName || !payload.tradeName || (!payload.stateRegistrationIsExempt && !payload.stateRegistration))) {
+    return reply({ message: "Informe CNPJ, Razão Social, Nome Fantasia e Inscrição Estadual (ou marque Isento)." }, 400);
+  }
+
+  // Public storefront endpoint: never forward X-Tenant-Id; Sysotto resolves tenant from site slug.
+  const response = await sysotto(`${sitePath()}/buyers/register`, undefined, payload, clientIpHeader(request));
+  const data = await response.json().catch(() => null);
+
+  if (response.status === 201) {
+    return reply({
+      registered: true,
+      message: typeof data?.message === "string" && data.message
+        ? data.message
+        : "Cadastro realizado com sucesso!",
+    }, 201);
+  }
+  if (response.status === 200) {
+    return reply({
+      existing: true,
+      message: typeof data?.message === "string" && data.message
+        ? data.message
+        : "Se já existir um cadastro com este e-mail, enviamos um link de ativação ou você pode usar 'Entrar'.",
+    }, 200);
+  }
+  if (response.status === 409) {
+    return reply({
+      documentConflict: true,
+      message: typeof data?.message === "string" && data.message
+        ? data.message
+        : "Já existe um cadastro com este CPF/CNPJ. Fale com nossa equipe pelo WhatsApp oficial para liberar seu acesso.",
+    }, 409);
+  }
+  if (response.status === 400) {
+    return reply({
+      message: typeof data?.message === "string" && data.message
+        ? data.message
+        : "Confira os dados informados e tente novamente.",
+    }, 400);
+  }
+  if (response.status === 429) {
+    return reply({ message: "Muitas tentativas. Aguarde alguns instantes e tente novamente." }, 429);
+  }
+  return reply({
+    message: typeof data?.message === "string" && data.message
+      ? data.message
+      : "Não foi possível concluir seu cadastro agora. Tente novamente mais tarde.",
+  }, 503);
+}
+
 export async function verifyMfa(request: NextRequest) {
   const input = await request.json().catch(() => null);
   const mfaToken = request.cookies.get(challengeCookie)?.value;

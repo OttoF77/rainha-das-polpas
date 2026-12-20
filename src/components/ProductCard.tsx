@@ -58,7 +58,7 @@ export function ProductCard({ product, maxQuantity = product.availableQuantity ?
               aria-haspopup="dialog"
               className="touch-target w-full justify-start rounded-[10px] border border-slate-200 bg-store-muted px-3 py-2 text-left text-xs font-bold hover:bg-emerald-50"
             >
-              <span><span aria-hidden="true">{isAuthenticated ? "› " : "🔒 "}</span>{isAuthenticated ? "Preço regional no carrinho" : "Entre para ver preço regional"}</span>
+              <span><span aria-hidden="true">{isAuthenticated ? "› " : "🔒 "}</span>{isAuthenticated ? "Preço regional no carrinho" : "Entre para ver o preço"}</span>
             </button>
           )}
           <div className="grid gap-2 min-[681px]:grid-cols-2">

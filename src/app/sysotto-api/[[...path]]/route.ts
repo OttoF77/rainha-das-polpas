@@ -1,6 +1,6 @@
 import { getSiteUrl } from "@/lib/site";
 import { NextRequest } from "next/server";
-import { clearSession, getSession, listBuyerOrders, login, publicCatalog, reply, summarize, uploadBuyerProof, verifyMfa } from "@/server/store";
+import { clearSession, getSession, listBuyerOrders, login, publicCatalog, registerBuyer, reply, summarize, uploadBuyerProof, verifyMfa } from "@/server/store";
 
 export const runtime = "nodejs";
 
@@ -53,6 +53,7 @@ export async function POST(request: NextRequest, { params }: Context) {
     if (!contentType?.startsWith("application/json")) return reply({}, 415);
     switch (await storeAction(params)) {
       case "login": return await login(request);
+      case "register": return await registerBuyer(request);
       case "mfa": return await verifyMfa(request);
       case "logout": return await clearSession(request);
       case "summary": return await summarize(request, false);

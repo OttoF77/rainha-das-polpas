@@ -7,7 +7,7 @@ import { NextRequest } from "next/server";
 import robots from "../src/app/robots";
 import sitemap from "../src/app/sitemap";
 import { mergeCatalogWithLocalProducts } from "../src/services/sysotto-api";
-import { login, summarize, uploadBuyerProof } from "../src/server/store";
+import { login, registerBuyer, summarize, uploadBuyerProof } from "../src/server/store";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -267,4 +267,91 @@ test("mergeCatalogWithLocalProducts usa imagem fallback existente em public/imag
   assert.equal(merged.length, 1);
   assert.equal(merged[0].imagemTemporaria, "/images/products/mangaba.jpg");
   assert.ok(fs.existsSync(path.join(rootDir, "public", merged[0].imagemTemporaria)));
+});
+
+test("registerBuyer encaminha X-Forwarded-For sem X-Tenant-Id e mapeia 201, 200, 409 e 400", async () => {
+  const prevUpstream = process.env.SYSOTTO_API_UPSTREAM;
+  const prevFetch = globalThis.fetch;
+  process.env.SYSOTTO_API_UPSTREAM = "http://api.sysotto.test";
+
+  let nextStatus = 201;
+  let nextBody: object = { status: "CREATED", message: "Cadastro realizado." };
+  let capturedUrl = "";
+  let capturedForwarded: string | null = null;
+  let capturedTenant: string | null = null;
+  let fetchCalls = 0;
+
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    fetchCalls += 1;
+    capturedUrl = String(input);
+    const headers = new Headers(init?.headers);
+    capturedForwarded = headers.get("x-forwarded-for");
+    capturedTenant = headers.get("x-tenant-id");
+    return new Response(JSON.stringify(nextBody), {
+      status: nextStatus,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  const basePayload = {
+    personType: "PJ",
+    cnpj: "11222333000181",
+    corporateName: "Polpas Central LTDA",
+    tradeName: "Polpas Central",
+    stateRegistrationIsExempt: true,
+    email: "compras@polpas.test",
+    phonePrimary: "(88) 99999-8888",
+    address: {
+      zipCode: "60165-121",
+      street: "Av. Beira Mar",
+      number: "1200",
+      neighborhood: "Meireles",
+      city: "Fortaleza",
+      state: "CE",
+    },
+    password: "Password@123",
+    acceptTerms: true,
+  };
+
+  try {
+    const makeReq = (body: object) => new NextRequest("https://rainhadaspolpas.sysotto.com/sysotto-api/register/", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": "203.0.113.10, 198.51.100.42",
+      },
+      body: JSON.stringify(body),
+    });
+
+    const missingTerms = await registerBuyer(makeReq({ ...basePayload, acceptTerms: false }));
+    assert.equal(missingTerms.status, 400);
+    assert.equal(fetchCalls, 0);
+
+    const missingIe = await registerBuyer(makeReq({ ...basePayload, stateRegistrationIsExempt: false, stateRegistration: "" }));
+    assert.equal(missingIe.status, 400);
+    assert.equal(fetchCalls, 0);
+
+    const res201 = await registerBuyer(makeReq(basePayload));
+    assert.equal(res201.status, 201);
+    assert.deepEqual(await res201.json(), { registered: true, message: "Cadastro realizado." });
+    assert.match(capturedUrl, /\/api\/v1\/public\/sites\/.+\/buyers\/register$/);
+    assert.equal(capturedForwarded, "198.51.100.42");
+    assert.equal(capturedTenant, null);
+
+    nextStatus = 200;
+    nextBody = { status: "PENDING_OR_EXISTING", message: "Se já existir um cadastro com este e-mail..." };
+    const res200 = await registerBuyer(makeReq(basePayload));
+    assert.equal(res200.status, 200);
+    assert.equal((await res200.json()).existing, true);
+
+    nextStatus = 409;
+    nextBody = { code: "BUYER_DOCUMENT_CONFLICT", message: "CPF/CNPJ já cadastrado." };
+    const res409 = await registerBuyer(makeReq(basePayload));
+    assert.equal(res409.status, 409);
+    assert.equal((await res409.json()).documentConflict, true);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevUpstream === undefined) delete process.env.SYSOTTO_API_UPSTREAM;
+    else process.env.SYSOTTO_API_UPSTREAM = prevUpstream;
+  }
 });

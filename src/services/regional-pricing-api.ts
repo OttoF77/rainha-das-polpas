@@ -11,6 +11,56 @@ type StoreResponse = {
   protocol?: string;
 };
 
+export type BuyerRegistrationPayload = {
+  personType: "PF" | "PJ";
+  fullName?: string;
+  cpf?: string;
+  birthDate?: string;
+  cnpj?: string;
+  corporateName?: string;
+  tradeName?: string;
+  stateRegistration?: string;
+  stateRegistrationIsExempt: boolean;
+  email: string;
+  phonePrimary: string;
+  phoneSecondary?: string;
+  address: {
+    zipCode: string;
+    street: string;
+    number: string;
+    complement?: string;
+    neighborhood: string;
+    city: string;
+    state: string;
+  };
+  password: string;
+  acceptTerms: boolean;
+};
+
+export type BuyerRegistrationResponse = {
+  ok: boolean;
+  status: number;
+  registered?: boolean;
+  existing?: boolean;
+  documentConflict?: boolean;
+  message?: string;
+};
+
+export async function registerStoreBuyer(payload: BuyerRegistrationPayload): Promise<BuyerRegistrationResponse> {
+  try {
+    const response = await fetch(getAssetPath("/sysotto-api/register/"), {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({})) as Partial<BuyerRegistrationResponse>;
+    return { ...data, ok: response.ok, status: response.status };
+  } catch {
+    return { ok: false, status: 503, message: "Serviço indisponível. Tente novamente." };
+  }
+}
+
 export async function storeRequest(action: "login" | "mfa" | "logout" | "session" | "summary" | "checkout",
   body?: StoreOrder | { email: string; password: string } | { code: string } | Record<string, never>) {
   try {

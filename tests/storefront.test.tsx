@@ -312,3 +312,64 @@ test("rota dedicada autentica o comprador pelo BFF e permite encerrar a sessão"
   assert.equal((await screen.findByLabelText<HTMLInputElement>("Senha")).value, "");
   assert.ok(fetch.mock.calls.some(({ arguments: [url] }) => url === "/sysotto-api/logout/"));
 });
+
+test("aba Criar cadastro alterna PF/PJ, valida Isento, envia autocadastro e mantém link do WhatsApp", async () => {
+  let registerPayload: Record<string, unknown> | null = null;
+  let registerStatus = 201;
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const route = String(input);
+    if (route.endsWith("/register/")) {
+      registerPayload = JSON.parse(String(init?.body));
+      if (registerStatus === 409) {
+        return Response.json({ documentConflict: true, message: "Já existe um cadastro com este CPF/CNPJ." }, { status: 409 });
+      }
+      return Response.json({ registered: true, message: "Cadastro criado." }, { status: 201 });
+    }
+    return previousFetch(input, init);
+  };
+
+  render(<BuyerLoginPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Criar cadastro" }));
+
+  // Secondary WhatsApp link remains accessible
+  assert.ok(screen.getByRole("link", { name: "Solicitar cadastro pelo WhatsApp" }));
+
+  // Default is PF
+  assert.ok(screen.getByLabelText("CPF"));
+  fireEvent.click(screen.getByRole("button", { name: "Pessoa Jurídica (PJ)" }));
+  assert.ok(screen.getByLabelText("CNPJ"));
+  assert.ok(screen.getByLabelText("Inscrição Estadual"));
+
+  fireEvent.click(screen.getByLabelText("Isento de Inscrição Estadual"));
+  assert.equal(screen.queryByLabelText("Inscrição Estadual"), null);
+
+  fireEvent.change(screen.getByLabelText("CNPJ"), { target: { value: "11222333000181" } });
+  fireEvent.change(screen.getByLabelText("Razão Social"), { target: { value: "Polpas Sol LTDA" } });
+  fireEvent.change(screen.getByLabelText("Nome Fantasia"), { target: { value: "Polpas Sol" } });
+  fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: "novo.ce@exemplo.com" } });
+  fireEvent.change(screen.getByLabelText("Telefone / WhatsApp"), { target: { value: "(88) 99999-8888" } });
+  fireEvent.change(screen.getByLabelText("CEP"), { target: { value: "60165-121" } });
+  fireEvent.change(screen.getByLabelText("Logradouro"), { target: { value: "Av. Beira Mar" } });
+  fireEvent.change(screen.getByLabelText("Número"), { target: { value: "100" } });
+  fireEvent.change(screen.getByLabelText("Bairro"), { target: { value: "Meireles" } });
+  fireEvent.change(screen.getByLabelText("Cidade"), { target: { value: "Fortaleza" } });
+  fireEvent.change(screen.getByLabelText("UF"), { target: { value: "CE" } });
+  fireEvent.change(screen.getByLabelText("Senha"), { target: { value: "Senha@123" } });
+  fireEvent.change(screen.getByLabelText("Confirmar senha"), { target: { value: "Senha@123" } });
+  fireEvent.click(screen.getByLabelText(/Aceito os Termos de Uso/));
+
+  // Conflict path shows alert + official WhatsApp link
+  registerStatus = 409;
+  fireEvent.click(screen.getByRole("button", { name: "Criar cadastro e ver preços da região" }));
+  assert.match((await screen.findByRole("alert")).textContent!, /CPF\/CNPJ/);
+  assert.ok(screen.getByRole("link", { name: "Falar pelo WhatsApp oficial" }));
+
+  // Success path auto-logs in
+  registerStatus = 201;
+  fireEvent.click(screen.getByRole("button", { name: "Criar cadastro e ver preços da região" }));
+  assert.ok(await screen.findByText("novo.ce@exemplo.com"));
+  assert.equal(registerPayload?.["personType"], "PJ");
+  assert.equal(registerPayload?.["stateRegistrationIsExempt"], true);
+  assert.equal((registerPayload?.["address"] as Record<string, unknown>)?.["state"], "CE");
+});

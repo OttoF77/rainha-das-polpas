@@ -242,7 +242,7 @@ test.describe("Fluxo de Compra e Checkout WhatsApp — Rainha das Polpas", () =>
     expect(anonymous.status()).toBe(401);
     expect(await anonymous.text()).not.toContain("prices");
     const product = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Polpa de Mangaba" }) });
-    await product.getByRole("button", { name: "Entre para ver preço regional" }).click();
+    await product.getByRole("button", { name: "Entre para ver o preço" }).click();
 
     const account = page.getByRole("dialog", { name: "Área do Cliente" });
     await expect(account.getByRole("button", { name: "Fechar janela de acesso" })).toBeFocused();
@@ -302,7 +302,7 @@ test.describe("Fluxo de Compra e Checkout WhatsApp — Rainha das Polpas", () =>
 
   test("7. Identity exige credenciais de Comprador e conclui MFA no servidor", async ({ page }) => {
     const product = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Polpa de Mangaba" }) });
-    await product.getByRole("button", { name: "Entre para ver preço regional" }).click();
+    await product.getByRole("button", { name: "Entre para ver o preço" }).click();
     const account = page.getByRole("dialog", { name: "Área do Cliente" });
     await account.getByLabel("E-mail cadastrado").fill("seller@exemplo.com");
     await account.getByLabel("Senha", { exact: true }).fill("senha-de-teste");
