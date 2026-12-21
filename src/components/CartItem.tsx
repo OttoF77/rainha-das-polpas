@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { getAssetPath } from "@/lib/assets";
-import { formatMoney, type CartItem as CartItemModel } from "@/lib/cart";
+import { formatMoney, itemExceedsStock, type CartItem as CartItemModel } from "@/lib/cart";
 import { availabilityLabel } from "@/lib/catalog";
 import { useCart } from "@/hooks/useCart";
 
@@ -10,10 +10,12 @@ const control = "touch-target rounded-lg border border-slate-200 bg-white text-s
 
 export function CartItem({ item }: { item: CartItemModel }) {
   const { products, updateQuantity, removeItem, session } = useCart();
-  const available = products.find(({ id }) => id === item.productId)?.availableQuantity;
+  const product = products.find(({ id }) => id === item.productId);
+  const available = product?.availableQuantity;
+  const hasStockConflict = session?.status === "ACTIVE" && itemExceedsStock(item, product);
 
   return (
-    <li className="flex flex-wrap items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-2.5">
+    <li className={`flex flex-wrap items-center gap-2.5 rounded-xl border p-2.5 ${hasStockConflict ? "border-red-300 bg-red-50/40" : "border-slate-200 bg-white"}`}>
       <Image
         src={getAssetPath(item.image)}
         alt=""
@@ -29,7 +31,11 @@ export function CartItem({ item }: { item: CartItemModel }) {
           <output aria-label={`Quantidade de ${item.name}`}>{item.quantity} {item.quantity === 1 ? "pacote" : "pacotes"}</output>
         </p>
         {item.unitPrice !== undefined && <p className="text-xs text-store-secondary">{formatMoney(item.unitPrice)} por pacote</p>}
-        {session?.status === "ACTIVE" && <p className="text-xs text-store-secondary">{availabilityLabel(available)}</p>}
+        {session?.status === "ACTIVE" && (
+          <p className={`text-xs ${hasStockConflict ? "font-semibold text-red-700" : "text-store-secondary"}`}>
+            {availabilityLabel(available)}
+          </p>
+        )}
       </div>
       <div className="ml-auto flex gap-1.5">
         <button type="button" className={control} aria-label={`Diminuir quantidade de ${item.name}`} onClick={() => updateQuantity(item.productId, item.quantity - 1)}>

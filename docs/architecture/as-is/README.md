@@ -51,5 +51,5 @@ flowchart TD
 - Política SEO fail-closed: `SYSOTTO_SITES_INDEXABLE=false` por padrão no `Dockerfile` e `.env.example`.
 
 ## 3. Limitações Atuais
-- Sem tela própria de edição de perfil cadastral dentro do storefront (o cliente solicita criação/atualização via canal oficial ou portal, devendo possuir registro sincronizado em `sales."Customers"` e `industry."ClientProfiles"`).
+- A visualização e edição de "Meus Dados e Endereço" (`GET`/`PUT /api/v1.0/client/profile/me`) está disponível na Área do Cliente, mas a alteração de UF comercial permanece bloqueada para compradores com tabela regional ativa (solicitada via canal oficial WhatsApp), pois o endpoint `UpsertProfileAsync` do `Sysotto.Industry` atualiza `industry."ClientProfiles"` sem alterar a UF de precificação em `sales."Customers"`.
 - Testes E2E automatizados utilizam `e2e/sysotto-fixture.ts`; homologação integrada em Staging está pendente na task `#17`.

@@ -9,6 +9,7 @@ export interface FloatingWhatsAppButtonProps {
   cartOpen?: boolean;
   className?: string;
   defaultMessage?: string;
+  onWhatsAppClick?: () => void;
 }
 
 export function FloatingWhatsAppButton({
@@ -17,6 +18,7 @@ export function FloatingWhatsAppButton({
   cartOpen = false,
   className = "",
   defaultMessage = "Olá! Gostaria de tirar uma dúvida sobre as polpas de fruta da Rainha das Polpas.",
+  onWhatsAppClick,
 }: FloatingWhatsAppButtonProps) {
   const [hasOpenModal, setHasOpenModal] = useState(false);
 
@@ -56,6 +58,7 @@ export function FloatingWhatsAppButton({
         href={url}
         target="_blank"
         rel="noopener noreferrer"
+        onClick={onWhatsAppClick}
         className="w-14 h-14 rounded-full bg-whatsapp hover:bg-whatsapp-hover text-sysotto-navy-dark shadow-xl flex items-center justify-center transition-transform hover:scale-110 active:scale-95 motion-reduce:transition-none motion-reduce:transform-none motion-reduce:hover:scale-100 touch-target focus:outline-hidden focus:ring-4 focus:ring-fern-green"
         aria-label={`Conversar pelo WhatsApp no canal único ${WHATSAPP_DISPLAY}`}
       >

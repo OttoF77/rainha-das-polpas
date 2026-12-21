@@ -1,3 +1,11 @@
+export interface ProductImage {
+  assetId?: string;
+  url: string;
+  altText?: string;
+  width?: number;
+  height?: number;
+}
+
 export interface Product {
   id: string;
   slug: string;
@@ -9,7 +17,10 @@ export interface Product {
   unidadePadrao: string;
   sysottoProductId?: string;
   availableQuantity?: number;
+  inStock?: boolean;
   imagemTemporaria: string;
+  imagens?: ProductImage[];
+  atualizadoEmUtc?: string;
 }
 
 export const PRODUCTS: Product[] = [

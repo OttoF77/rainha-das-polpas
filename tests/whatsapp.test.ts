@@ -11,6 +11,8 @@ import {
   sanitizeWhatsAppMessage,
   formatWhatsAppOrderMessage,
   buildWhatsAppUrl,
+  formatRestockInquiryMessage,
+  buildRestockWhatsAppUrl,
 } from "../src/lib/whatsapp";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -161,4 +163,24 @@ test("10. Contratos e elementos de pré-checkout do CartDrawer", () => {
   assert.match(store, /paymentMethod: "PIX"/);
   assert.doesNotMatch(content, /Cartão|Dinheiro|Simular cliente|Alternar p\//);
   assert.ok(store.includes("formatWhatsAppOrderMessage"), "O servidor deve utilizar o formatador canônico");
+});
+
+test("11. Mensagem e URL de consulta de reposição no canal oficial", () => {
+  const product = { nome: "Polpa de Abacaxi", unidadePadrao: "Pacote 1kg (10x100g)" };
+  const withoutState = formatRestockInquiryMessage(product);
+  assert.equal(
+    withoutState,
+    "Olá! Vi que Polpa de Abacaxi (Pacote 1kg (10x100g)) está esgotado. Quando há previsão de reposição?"
+  );
+
+  const withState = formatRestockInquiryMessage(product, " ce ");
+  assert.equal(
+    withState,
+    "Olá! Vi que Polpa de Abacaxi (Pacote 1kg (10x100g)) está esgotado para entrega em CE. Quando há previsão de reposição?"
+  );
+
+  const url = buildRestockWhatsAppUrl(product, "ce");
+  assert.ok(url.startsWith("https://wa.me/5588997099082?text="));
+  const decoded = decodeURIComponent(url.split("?text=")[1]);
+  assert.equal(decoded, withState);
 });

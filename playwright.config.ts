@@ -20,6 +20,8 @@ export default defineConfig({
         PORT: "3218",
         SYSOTTO_API_UPSTREAM: "http://127.0.0.1:3219",
         SYSOTTO_SITES_INDEXABLE: "true",
+        SYSOTTO_CATALOG_CACHE_TTL_MS: "60000",
+        SYSOTTO_REVALIDATE_WEBHOOK_SECRET: "e2e-rainha-catalog-webhook-secret-32chars",
         NEXT_PUBLIC_SITE_URL: "",
         NEXT_PUBLIC_BASE_PATH: "",
       },

@@ -55,6 +55,7 @@ export interface PublicLeadCaptureResponseDto {
   success: boolean;
   leadId?: string;
   message?: string;
+  status?: number;
 }
 
 /**

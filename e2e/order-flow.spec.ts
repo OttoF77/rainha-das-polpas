@@ -1,3 +1,4 @@
+import { createHmac, randomUUID } from "node:crypto";
 import { fixtureProductId } from "./sysotto-product-id";
 import { test, expect } from "@playwright/test";
 
@@ -183,10 +184,30 @@ test.describe("Fluxo de Compra e Checkout WhatsApp — Rainha das Polpas", () =>
     const advance = (status: string) => request.post("http://127.0.0.1:3219/test/advance-order", {
       data: { orderId: order.orderId, status },
     });
+    const timeline = account.getByRole("list", { name: `Acompanhamento do pedido ${protocol}` });
+    await expect(timeline.locator('li[aria-current="step"]')).toContainText("Confirmado");
+
+    expect((await advance("Em separação")).ok()).toBe(true);
+    await account.getByRole("button", { name: "Atualizar pedidos" }).click();
+    await expect(timeline.locator('li[aria-current="step"]')).toContainText("Separação");
+    await account.getByRole("button", { name: "Em andamento (1)" }).click();
+    await expect(account.getByText(protocol)).toBeVisible();
+    await account.getByRole("button", { name: "Aguardando PIX (0)" }).click();
+    await expect(account.getByText("Nenhum pedido neste filtro nesta página.")).toBeVisible();
+    await account.getByRole("button", { name: "Mostrar todos os pedidos" }).click();
+
+    expect((await advance("Enviado")).ok()).toBe(true);
+    await account.getByRole("button", { name: "Atualizar pedidos" }).click();
+    await expect(timeline.locator('li[aria-current="step"]')).toContainText("Em entrega");
+
     expect((await advance("Entregue")).ok()).toBe(true);
     await account.getByRole("button", { name: "Atualizar pedidos" }).click();
     await expect(account.getByText(/Entregue \/ Aguardando PIX/)).toBeVisible();
+    await expect(timeline.locator('li[aria-current="step"]')).toContainText("Entregue");
     await expect(account.getByText("pix@example.test")).toBeVisible();
+    await account.getByRole("button", { name: "Copiar chave PIX" }).click();
+    await expect(account.getByText("Chave PIX copiada!")).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("pix@example.test");
     await expect(account.getByRole("link", { name: "Enviar comprovante pelo WhatsApp" })).toHaveAttribute("href",
       new RegExp("^https://wa.me/5588997099082.*" + encodeURIComponent(protocol) + ".*fatura-teste"));
     await account.getByLabel(/Foto do comprovante/).setInputFiles({
@@ -199,8 +220,28 @@ test.describe("Fluxo de Compra e Checkout WhatsApp — Rainha das Polpas", () =>
     expect((await advance("Pago")).ok()).toBe(true);
     await account.getByRole("button", { name: "Atualizar pedidos" }).click();
     await expect(account.getByText(/^Pago ·/)).toBeVisible();
+    await expect(timeline.locator('li[aria-current="step"]')).toHaveCount(0);
+    await expect(account.getByRole("button", { name: "Finalizados (1)" })).toBeVisible();
     await expect(account.getByText("pix@example.test")).toHaveCount(0);
 
+    // Detalhes do pedido (data e itens) e Comprar novamente reconciliado com estoque
+    await expect(account.locator("time")).toBeVisible();
+    await account.getByText(/Detalhes do pedido/).click();
+    await expect(account.getByText("Polpa de Mangaba")).toBeVisible();
+    await expect(account.getByText("3x")).toBeVisible();
+
+    expect((await request.post("http://127.0.0.1:3219/test/set-stock", {
+      data: { productId: "mangaba", quantity: 2 },
+    })).ok()).toBe(true);
+    await account.getByRole("button", { name: "Comprar novamente" }).click();
+    await expect(account).toBeHidden();
+    const reorderedCart = page.getByRole("dialog", { name: "Seu Pedido (2)" });
+    await expect(reorderedCart).toBeVisible();
+    await expect(reorderedCart.getByText("Pedido carregado com ajustes de estoque")).toBeVisible();
+    await expect(reorderedCart.getByText("Polpa de Mangaba: de 3 para 2 pacotes")).toBeVisible();
+    await expect(reorderedCart.locator("footer strong")).toHaveText(/33,00/);
+
+    await reorderedCart.getByRole("button", { name: "Minha conta" }).click();
     await account.getByRole("button", { name: "Sair da conta" }).click();
     await expect(account).toBeHidden();
     expect((await page.request.get("/sysotto-api/orders/")).status()).toBe(401);
@@ -262,6 +303,7 @@ test.describe("Fluxo de Compra e Checkout WhatsApp — Rainha das Polpas", () =>
     const total = cart.locator("footer strong");
 
     await expect(cart.getByText(/Tabela Regional: Ceará/)).toBeVisible();
+    await expect(cart.getByText("Vigência da tabela: 01/10/2026")).toBeVisible();
     await expect(total).toHaveText(/16,50/);
     await expect(cart.getByText("10 pacotes disponíveis")).toBeVisible();
     const session = await page.request.get("/sysotto-api/session/?region=SP", { headers: { "X-Region": "SP" } });
@@ -318,5 +360,397 @@ test.describe("Fluxo de Compra e Checkout WhatsApp — Rainha das Polpas", () =>
     await account.getByRole("button", { name: "Confirmar código" }).click();
     await expect(account).not.toBeVisible();
     expect((await page.request.get("/sysotto-api/session/")).status()).toBe(200);
+  });
+
+  test("8. Comprador cancela pedido antes da separação e libera estoque", async ({ page }) => {
+    await page.getByRole("banner").getByRole("button", { name: "Entrar / Cadastrar", exact: true }).click();
+    await login(page, "maria.ce@exemplo.com");
+
+    const mangabaCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Polpa de Mangaba" }) });
+    await expect(mangabaCard.getByText("10 pacotes disponíveis")).toBeVisible();
+
+    await mangabaCard.getByRole("button", { name: "Detalhes de Polpa de Mangaba" }).click();
+    const detail = page.getByRole("dialog", { name: "Polpa de Mangaba" });
+    await detail.getByRole("spinbutton").fill("3");
+    await detail.getByRole("button", { name: "Adicionar ao Carrinho" }).click();
+
+    const cart = page.getByRole("dialog", { name: "Seu Pedido (3)" });
+    await cart.getByRole("button", { name: "Finalizar Pedido" }).click();
+    const emptyCart = page.getByRole("dialog", { name: "Seu Pedido (0)" });
+    await expect(emptyCart.getByText(/Pedido confirmado #RP-[A-F0-9]{12}/)).toBeVisible();
+
+    await emptyCart.getByRole("button", { name: "Meus Pedidos" }).click();
+    const account = page.getByRole("dialog", { name: "Área do Cliente" });
+    await expect(account.getByText(/Aguardando Separação/)).toBeVisible();
+
+    // Confirma que a reserva reduziu o estoque disponível (10 -> 7)
+    await account.getByRole("button", { name: "Fechar janela de acesso" }).click();
+    await emptyCart.getByRole("button", { name: "Fechar carrinho" }).click();
+    await expect(mangabaCard.getByText("7 pacotes disponíveis")).toBeVisible();
+
+    await page.getByRole("banner").getByRole("button", { name: "Minha conta" }).click();
+    await expect(account.getByText(/Aguardando Separação/)).toBeVisible();
+
+    await account.getByRole("button", { name: "Cancelar pedido" }).click();
+    await account.getByLabel("Motivo do cancelamento (opcional)").fill("Quero ajustar a quantidade");
+    await account.getByRole("button", { name: "Confirmar cancelamento" }).click();
+
+    await expect(account.getByText("Pedido cancelado e reserva de estoque liberada.")).toBeVisible();
+    await expect(account.getByText(/^Cancelado ·/)).toBeVisible();
+    await expect(account.getByRole("button", { name: "Cancelar pedido" })).toHaveCount(0);
+
+    await account.getByRole("button", { name: "Fechar janela de acesso" }).click();
+    await expect(mangabaCard.getByText("10 pacotes disponíveis")).toBeVisible();
+  });
+
+  test("9. Captura de lead para atacado e para comprador em UF não atendida", async ({ page, request }) => {
+    // Atacado / Food Service na seção pública #atacado
+    const wholesale = page.locator("#atacado");
+    await wholesale.scrollIntoViewIfNeeded();
+    await wholesale.getByRole("textbox", { name: /^Nome/ }).fill("João Açaiteria");
+    await wholesale.getByRole("textbox", { name: "WhatsApp ou Telefone" }).fill("(88) 99999-1111");
+    await wholesale.getByRole("combobox", { name: /^UF/ }).selectOption("CE");
+    await wholesale.getByRole("textbox", { name: /^Empresa/ }).fill("Açai da Praça");
+    await wholesale.getByRole("button", { name: "Solicitar cotação comercial" }).click();
+    await expect(wholesale.getByText(/Recebemos seu interesse/)).toBeVisible();
+
+    // Comprador em UF não atendida (UNSUPPORTED_REGION)
+    await page.getByRole("banner").getByRole("button", { name: "Entrar / Cadastrar", exact: true }).click();
+    await login(page, "ana.ba@exemplo.com");
+    await page.getByRole("banner").getByRole("button", { name: "Minha conta" }).click();
+
+    const account = page.getByRole("dialog", { name: "Área do Cliente" });
+    await expect(account.getByText("Tabela comercial indisponível para a UF cadastrada.")).toBeVisible();
+    const expansion = account.getByRole("region", { name: "Entre na lista de expansão da sua UF" });
+    await expansion.getByRole("combobox", { name: /^UF/ }).selectOption("BA");
+    await expansion.getByRole("textbox", { name: "WhatsApp ou Telefone" }).fill("(71) 98888-0000");
+    await expansion.getByRole("button", { name: "Avisar quando atender minha UF" }).click();
+    await expect(expansion.getByText(/Recebemos seu interesse/)).toBeVisible();
+
+    const leadsRes = await request.get("http://127.0.0.1:3219/test/leads");
+    const { leads } = await leadsRes.json();
+    expect(leads).toHaveLength(2);
+    expect(leads[0]).toMatchObject({
+      name: "João Açaiteria",
+      company: "Açai da Praça",
+      source: "storefront_wholesale_food_service",
+      metadata: { interest: "WHOLESALE_FOOD_SERVICE", state: "CE" },
+    });
+    expect(leads[1]).toMatchObject({
+      name: "Ana Bahia",
+      email: "ana.ba@exemplo.com",
+      source: "storefront_unsupported_region",
+      metadata: { interest: "UNSUPPORTED_REGION", state: "BA" },
+    });
+  });
+
+  test("10. Telemetria de intenção de pedido dispara em background ao copiar resumo e acionar WhatsApp", async ({ page, request }) => {
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: async () => {} },
+      });
+    });
+    await page.getByRole("banner").getByRole("button", { name: "Entrar / Cadastrar", exact: true }).click();
+    await login(page, "maria.ce@exemplo.com");
+
+    const mangabaCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Polpa de Mangaba" }) });
+    await mangabaCard.getByRole("button", { name: "Detalhes de Polpa de Mangaba" }).click();
+    const detail = page.getByRole("dialog", { name: "Polpa de Mangaba" });
+    await detail.getByRole("spinbutton").fill("2");
+    await detail.getByRole("button", { name: "Adicionar ao Carrinho" }).click();
+
+    const cart = page.getByRole("dialog", { name: "Seu Pedido (2)" });
+    await cart.getByRole("button", { name: "Copiar resumo do pedido" }).click();
+    await expect(cart.getByText("✓ Pedido copiado com sucesso!")).toBeVisible();
+
+    const waLink = cart.getByRole("link", { name: "Enviar pelo WhatsApp" });
+    await expect(waLink).toHaveAttribute("href", /^https:\/\/wa\.me\/5588997099082\?text=/);
+    await waLink.evaluate((el) => {
+      el.addEventListener("click", (event) => event.preventDefault(), { once: true });
+    });
+    const intentResponse = page.waitForResponse("**/sysotto-api/order-intent/");
+    await waLink.click();
+    expect((await intentResponse).status()).toBe(202);
+
+    await expect(async () => {
+      const res = await request.get("http://127.0.0.1:3219/test/order-intents");
+      const { intents } = await res.json();
+      expect(intents.length).toBeGreaterThanOrEqual(2);
+      expect(intents[0]).toMatchObject({
+        totalItems: 2,
+        estimatedTotal: 33,
+        hasUnpricedItems: false,
+      });
+    }).toPass();
+  });
+
+  test("11. Comprador visualiza e edita Meus Dados e Endereço e vê atualização no carrinho", async ({ page }) => {
+    await page.getByRole("banner").getByRole("button", { name: "Entrar / Cadastrar", exact: true }).click();
+    await login(page, "maria.ce@exemplo.com");
+
+    await page.getByRole("banner").getByRole("button", { name: "Minha conta" }).click();
+    const account = page.getByRole("dialog", { name: "Área do Cliente" });
+    await account.getByRole("button", { name: "Meus Dados e Endereço" }).click();
+
+    await expect(account.getByText("Cadastro completo")).toBeVisible();
+    await expect(account.getByText(/Rua Teste, 1/)).toBeVisible();
+
+    await account.getByRole("button", { name: "Editar dados e endereço" }).click();
+    await expect(account.getByLabel(/^UF/)).toBeDisabled();
+    await expect(account.getByLabel(/^UF/)).toHaveValue("CE");
+
+    await account.getByLabel(/^Logradouro/).fill("Av. Beira Mar");
+    await account.getByLabel(/^Número/).fill("1500");
+    await account.getByLabel(/^Complemento/).fill("Apto 402");
+    await account.getByLabel(/^Telefone \/ WhatsApp/).fill("(85) 98888-4321");
+    await account.getByRole("button", { name: "Adicionar dados de cobrança / financeiro (opcional)" }).click();
+    await account.getByLabel("Canal preferencial de cobrança").selectOption("WhatsApp");
+    await account.getByLabel("Contato financeiro").fill("Carla Financeiro");
+    await account.getByLabel("E-mail financeiro").fill("financeiro@maria.test");
+    await account.getByRole("button", { name: "Salvar alterações" }).click();
+
+    await expect(account.getByText("Dados e endereço atualizados com sucesso.")).toBeVisible();
+    await expect(account.getByText(/Av\. Beira Mar, 1500 \(Apto 402\)/)).toBeVisible();
+    await expect(account.getByText("(85) 98888-4321")).toBeVisible();
+    await expect(account.getByText("Carla Financeiro")).toBeVisible();
+    await expect(account.getByText("financeiro@maria.test")).toBeVisible();
+
+    await account.getByRole("button", { name: "Fechar janela de acesso" }).click();
+
+    const mangabaCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Polpa de Mangaba" }) });
+    await mangabaCard.getByRole("button", { name: "Detalhes de Polpa de Mangaba" }).click();
+    const detail = page.getByRole("dialog", { name: "Polpa de Mangaba" });
+    await detail.getByRole("button", { name: "Adicionar ao Carrinho" }).click();
+
+    const cart = page.getByRole("dialog", { name: /Seu Pedido/ });
+    await expect(cart.getByText("Endereço de entrega")).toBeVisible();
+    await expect(cart.getByText(/Av\. Beira Mar, 1500 \(Apto 402\)/)).toBeVisible();
+  });
+
+  test("12. Catálogo exibe metadados remotos, alternância Lista/Grade e galeria de fotos no modal", async ({ page }) => {
+    await expect(page.getByRole("heading", { name: "Catálogo de Polpas" })).toBeVisible();
+    await expect(page.getByText("Fruta selecionada direto da fábrica com entrega refrigerada.")).toBeVisible();
+
+    const listBtn = page.getByRole("button", { name: "Lista", exact: true });
+    const gridBtn = page.getByRole("button", { name: "Grade", exact: true });
+    await expect(gridBtn).toHaveAttribute("aria-pressed", "true");
+    await listBtn.click();
+    await expect(listBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("article")).toHaveCount(13);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(await page.evaluate(() => innerWidth));
+
+    await gridBtn.click();
+    await expect(gridBtn).toHaveAttribute("aria-pressed", "true");
+
+    await page.getByRole("button", { name: "Detalhes de Polpa de Mangaba" }).click();
+    const dialog = page.getByRole("dialog", { name: "Polpa de Mangaba" });
+    await expect(dialog.getByText("Polpa de Mangaba natural")).toBeVisible();
+    await expect(dialog.getByText(/Catálogo atualizado em/)).toBeVisible();
+
+    await dialog.getByRole("button", { name: /Ver foto 2: Produção artesanal na fábrica/ }).click();
+    await expect(dialog.getByText("Produção artesanal na fábrica")).toBeVisible();
+    await expect(dialog.getByRole("img", { name: "Produção artesanal na fábrica" })).toBeVisible();
+  });
+
+  test("13. Múltiplos endereços de entrega (mesma UF) e retirada estruturada no checkout", async ({ page, request }) => {
+    await page.getByRole("banner").getByRole("button", { name: "Entrar / Cadastrar", exact: true }).click();
+    await login(page, "maria.ce@exemplo.com");
+
+    // 1. Endereço alternativo na mesma UF (CE)
+    await page.getByRole("button", { name: "Adicionar Polpa de Mangaba ao carrinho" }).click();
+    const cart = page.getByRole("dialog", { name: /Seu Pedido/ });
+    await expect(cart.getByText("Endereço principal do cadastro")).toBeVisible();
+
+    await cart.getByRole("button", { name: "Entregar em outro endereço (mesma UF)" }).click();
+    await cart.getByRole("textbox", { name: "Nome do local / Filial" }).fill("Filial Aldeota");
+    await cart.getByRole("textbox", { name: "CEP" }).fill("60150-160");
+    await cart.getByRole("textbox", { name: "Logradouro" }).fill("Av. Dom Luís");
+    await cart.getByRole("textbox", { name: "Número" }).fill("500");
+    await cart.getByRole("textbox", { name: "Complemento (opcional)" }).fill("Loja 3");
+    await cart.getByRole("textbox", { name: "Bairro", exact: true }).fill("Aldeota");
+    await cart.getByRole("textbox", { name: "Cidade", exact: true }).fill("Fortaleza");
+    await cart.getByRole("button", { name: "Usar este endereço" }).click();
+    await expect(cart.getByText("Filial Aldeota")).toBeVisible();
+
+    await cart.getByRole("button", { name: "Finalizar Pedido" }).click();
+    await expect(cart.getByText(/Pedido confirmado #RP-/)).toBeVisible();
+
+    const altOrder = (await (await request.get("http://127.0.0.1:3219/test/last-order")).json()).order;
+    expect(altOrder.deliveryAddress).toMatchObject({
+      street: "Av. Dom Luís",
+      number: "500",
+      complement: "Loja 3",
+      neighborhood: "Aldeota",
+      city: "Fortaleza",
+      state: "CE",
+      country: "BR",
+    });
+    expect(altOrder.notes).toContain("Destino: Filial Aldeota");
+
+    // 2. Retirada estruturada
+    await cart.getByRole("button", { name: "Fechar carrinho" }).click();
+    await page.getByRole("button", { name: "Adicionar Polpa de Mangaba ao carrinho" }).click();
+    await expect(cart).toBeVisible();
+    await cart.getByRole("combobox", { name: "Modalidade" }).selectOption("Retirada");
+    await cart.getByLabel("Quem vai retirar").fill("João Motoboy");
+    await cart.getByLabel("Telefone para retirada").fill("(85) 99999-1234");
+    await cart.getByLabel("Período preferencial").selectOption("Tarde (13h às 17h)");
+    await cart.getByRole("button", { name: "Finalizar Pedido" }).click();
+    await expect(cart.getByText(/Pedido confirmado #RP-/)).toBeVisible();
+
+    const pickupOrder = (await (await request.get("http://127.0.0.1:3219/test/last-order")).json()).order;
+    expect(pickupOrder.notes).toContain("Modalidade: Retirada");
+    expect(pickupOrder.notes).toContain("Retirada por: João Motoboy");
+    expect(pickupOrder.notes).toContain("Telefone para retirada: (85) 99999-1234");
+    expect(pickupOrder.notes).toContain("Período de retirada: Tarde (13h às 17h)");
+
+    const storage = await page.evaluate(() => Object.entries(localStorage));
+    expect(JSON.stringify(storage)).not.toMatch(/Aldeota|Dom Luís|João Motoboy/);
+  });
+
+  test("14. Webhook autenticado revalida o cache do catálogo sob demanda e é idempotente", async ({ page, request }) => {
+    const secret = "e2e-rainha-catalog-webhook-secret-32chars";
+    const sendSignedWebhook = async (payload: object) => {
+      const rawBody = JSON.stringify(payload);
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const signature = `sha256=${createHmac("sha256", secret).update(`${timestamp}.${rawBody}`, "utf8").digest("hex")}`;
+      return request.post("/api/webhooks/catalog-revalidate", {
+        headers: {
+          "Content-Type": "application/json",
+          "x-sysotto-timestamp": timestamp,
+          "x-sysotto-signature": signature,
+        },
+        data: rawBody,
+      });
+    };
+
+    try {
+      // Sem autenticação -> 401
+      const unauth = await request.post("/api/webhooks/catalog-revalidate", {
+        headers: { "Content-Type": "application/json" },
+        data: JSON.stringify({ event: "catalog.published" }),
+      });
+      expect(unauth.status()).toBe(401);
+
+      const initialCatalog = await request.get("/sysotto-api/catalog/");
+      expect(initialCatalog.status()).toBe(200);
+      const initialVersion = Number(initialCatalog.headers()["x-catalog-version"]);
+      expect((await initialCatalog.json()).metadata.title).toBe("Catálogo de Polpas");
+
+      // Muda título no fixture; cache mantém valor anterior até revalidação
+      await request.post("http://127.0.0.1:3219/test/set-catalog-title", {
+        data: { title: "Catálogo Revalidado E2E" },
+      });
+      const cachedCatalog = await request.get("/sysotto-api/catalog/");
+      expect((await cachedCatalog.json()).metadata.title).toBe("Catálogo de Polpas");
+
+      // Dispara webhook HMAC-SHA256
+      const eventId = `e2e-evt-${randomUUID()}`;
+      const webhookRes = await sendSignedWebhook({
+        eventId,
+        event: "catalog.published",
+        siteSlug: "rainhadaspolpas",
+        snapshotVersion: "e2e-v2",
+      });
+      expect(webhookRes.status()).toBe(200);
+      const webhookJson = await webhookRes.json();
+      expect(webhookJson).toMatchObject({ revalidated: true, duplicate: false });
+      expect(webhookJson.catalogVersion).toBe(initialVersion + 1);
+
+      // Reenvio idempotente do mesmo eventId
+      const replayRes = await sendSignedWebhook({
+        eventId,
+        event: "catalog.published",
+        siteSlug: "rainhadaspolpas",
+      });
+      expect(replayRes.status()).toBe(200);
+      expect(await replayRes.json()).toMatchObject({ revalidated: false, duplicate: true });
+
+      // Recarrega loja e confirma novo título vindo do catálogo revalidado
+      await page.reload();
+      await expect(page.getByRole("heading", { name: "Catálogo Revalidado E2E" })).toBeVisible();
+    } finally {
+      await request.post("http://127.0.0.1:3219/test/set-catalog-title", {
+        data: { title: "Catálogo de Polpas" },
+      });
+      await sendSignedWebhook({
+        eventId: `e2e-reset-${randomUUID()}`,
+        event: "catalog.published",
+        siteSlug: "rainhadaspolpas",
+      });
+    }
+  });
+
+  test("15. Comprador confirma recebimento e registra divergência pós-entrega em pedido entregue", async ({ page, request }) => {
+    await page.getByRole("banner").getByRole("button", { name: "Entrar / Cadastrar", exact: true }).click();
+    await login(page, "maria.ce@exemplo.com");
+
+    await page.getByRole("button", { name: "Adicionar Polpa de Mangaba ao carrinho" }).click();
+    const cart = page.getByRole("dialog", { name: /Seu Pedido/ });
+    await cart.getByRole("button", { name: "Finalizar Pedido" }).click();
+    await expect(cart.getByText(/Pedido confirmado #RP-/)).toBeVisible();
+    await cart.getByRole("button", { name: "Fechar carrinho" }).click();
+
+    const lastOrder = (await (await request.get("http://127.0.0.1:3219/test/last-order")).json()).order;
+    const protocol = `#RP-${lastOrder.orderId.replaceAll("-", "").slice(0, 12).toUpperCase()}`;
+
+    await page.getByRole("banner").getByRole("button", { name: "Minha conta" }).click();
+    const account = page.getByRole("dialog", { name: "Área do Cliente" });
+    const card = account.locator("article").filter({ hasText: protocol });
+    await expect(card).toBeVisible();
+
+    // Ainda em Confirmado: botões pós-entrega não aparecem
+    await expect(card.getByRole("button", { name: "Confirmar recebimento" })).toHaveCount(0);
+    await expect(card.getByRole("button", { name: "Registrar divergência" })).toHaveCount(0);
+
+    // Avança pedido para Entregue
+    const advanceRes = await request.post("http://127.0.0.1:3219/test/advance-order", {
+      data: { orderId: lastOrder.orderId, status: "Entregue" },
+    });
+    expect(advanceRes.status()).toBe(200);
+    await account.getByRole("button", { name: "Atualizar pedidos" }).click();
+
+    await expect(card.getByRole("button", { name: "Confirmar recebimento" })).toBeVisible();
+    await card.getByRole("button", { name: "Confirmar recebimento" }).click();
+    await expect(card.getByText("Recebimento confirmado", { exact: true })).toBeVisible();
+
+    const leadsAfterConfirm = (await (await request.get("http://127.0.0.1:3219/test/leads")).json()).leads;
+    expect(leadsAfterConfirm).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        source: "storefront_delivery_confirmation",
+        metadata: expect.objectContaining({ orderId: lastOrder.orderId, protocol }),
+      }),
+    ]));
+
+    // Registra divergência após confirmação
+    await card.getByRole("button", { name: "Informar divergência" }).click();
+    await card.getByLabel("Tipo de divergência").selectOption("damaged_or_thawed");
+    await card.getByLabel("Itens afetados (opcional)").fill("1 pacote de Mangaba");
+    await card.getByLabel("O que aconteceu?").fill("Chegou levemente descongelado na entrega.");
+    await card.getByRole("button", { name: "Enviar registro" }).click();
+
+    await expect(card.getByText("Divergência registrada", { exact: true })).toBeVisible();
+    await expect(card.getByRole("link", { name: "Acompanhar divergência pelo WhatsApp" })).toHaveAttribute(
+      "href",
+      /^https:\/\/wa\.me\/5588997099082\?text=/,
+    );
+
+    const leadsAfterDisc = (await (await request.get("http://127.0.0.1:3219/test/leads")).json()).leads;
+    expect(leadsAfterDisc).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        source: "storefront_delivery_discrepancy",
+        metadata: expect.objectContaining({
+          orderId: lastOrder.orderId,
+          protocol,
+          category: "damaged_or_thawed",
+          affectedItems: "1 pacote de Mangaba",
+        }),
+      }),
+    ]));
+
+    await account.getByRole("button", { name: "Sair da conta" }).click();
+    const storage = await page.evaluate(() => Object.entries(localStorage));
+    expect(JSON.stringify(storage)).not.toMatch(/maria|descongelado|damaged_or_thawed/i);
   });
 });

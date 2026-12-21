@@ -64,7 +64,7 @@ Decisões fechadas com o cliente e alinhadas ao **ADR 002** e **ADR 008**:
 - [ ] **TASK-RP-020**: Inserir fotos reais de estúdio das embalagens de 1kg e 100g para os 13 sabores, substituindo os mockups temporários.
 - [ ] **TASK-RP-021**: Atualizar tabela nutricional com laudos laboratoriais oficiais fornecidos pelo responsável técnico da fábrica.
 - [ ] **TASK-RP-022**: Adicionar modalidade de cotação para Atacado/Food Service (caixas de 10kg, 25kg e 50kg) e novos perfis/módulos (Produção, Logística).
-- [ ] **TASK-RP-030**: Conectar webhook de publicação para revalidação sob demanda.
+- [x] **TASK-RP-030**: Conectar webhook de publicação para revalidação sob demanda (`POST /api/webhooks/catalog-revalidate`, HMAC-SHA256 / segredo >= 32 chars fail-closed, proteção anti-replay e idempotência por `eventId`). (Evidência: `tests/catalog-webhook.test.ts`, `e2e/order-flow.spec.ts`).
 - [ ] **TASK-RP-031**: Enviar telemetria de intenção de pedido para o `Sysotto.Sales` em background sem bloquear a abertura do WhatsApp.
 - [ ] **TASK-RP-032**: Adicionar formulário de contato B2B conectado ao `capturePublicLead()` de `Sysotto.Communication`.
 

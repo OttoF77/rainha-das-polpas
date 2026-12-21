@@ -4,7 +4,7 @@ import { useState } from "react";
 import { type Product } from "@/data/products";
 import { ProductCard } from "./ProductCard";
 import { ProductDetailModal } from "./ProductDetailModal";
-import { isRegionalProduct, matchesProductName } from "@/lib/catalog";
+import { isProductAvailable, isRegionalProduct, matchesProductName, sortProductsByAvailability } from "@/lib/catalog";
 import { useCart } from "@/hooks/useCart";
 
 interface ProductGridProps {
@@ -18,13 +18,19 @@ interface ProductGridProps {
 }
 
 export function ProductGrid({ search = "", onClearSearch, onViewPrices, isAuthenticated, onPurchaseLogin, hideDetails, onAddToCart }: ProductGridProps) {
-  const { products, items, refreshCatalog, session } = useCart();
+  const { products, catalogMetadata, items, refreshCatalog, session } = useCart();
   const showStock = session?.status === "ACTIVE";
+  const regionalState = session?.status === "ACTIVE" ? session.table.state : undefined;
   const requireLogin = session ? undefined : onPurchaseLogin;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const selectedProduct = products.find(({ id }) => id === selectedId);
   const [activeFilter, setActiveFilter] = useState<string>("todos");
+  const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [layoutOverride, setLayoutOverride] = useState<"cards" | "list" | null>(null);
+  const applyOnlyAvailable = showStock && onlyAvailable;
+  const layout: "cards" | "list" = layoutOverride ?? catalogMetadata?.presentation ?? "cards";
+  const hasVisibleHeader = Boolean(catalogMetadata?.title || catalogMetadata?.introduction);
 
   function remaining(product: Product) {
     const inCart = items.find(({ productId }) => productId === product.id)?.quantity ?? 0;
@@ -41,6 +47,7 @@ export function ProductGrid({ search = "", onClearSearch, onViewPrices, isAuthen
 
   const filteredProducts = products.filter((product) => {
     if (!matchesProductName(product, search)) return false;
+    if (applyOnlyAvailable && !isProductAvailable(product)) return false;
     if (activeFilter === "vitamina-c") {
       return product.tags.some((tag) => tag.includes("Vitamina C"));
     }
@@ -60,11 +67,25 @@ export function ProductGrid({ search = "", onClearSearch, onViewPrices, isAuthen
     }
     return true;
   });
+  const displayedProducts = showStock ? sortProductsByAvailability(filteredProducts) : filteredProducts;
 
   return (
     <section id="produtos" aria-labelledby="catalog-title" className="pt-8 pb-14">
       <div className="mx-auto max-w-7xl px-5">
-        <h2 id="catalog-title" className="sr-only">Catálogo de sabores</h2>
+        {hasVisibleHeader ? (
+          <header className="mb-5 space-y-1">
+            <h2 id="catalog-title" className="font-display text-2xl font-bold text-sysotto-navy-dark sm:text-[28px]">
+              {catalogMetadata?.title || "Catálogo de sabores"}
+            </h2>
+            {catalogMetadata?.introduction && (
+              <p className="max-w-3xl text-sm text-store-secondary sm:text-[15px]">
+                {catalogMetadata.introduction}
+              </p>
+            )}
+          </header>
+        ) : (
+          <h2 id="catalog-title" className="sr-only">Catálogo de sabores</h2>
+        )}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar sabores por categoria">
             {filterOptions.map((filter) => (
@@ -82,6 +103,20 @@ export function ProductGrid({ search = "", onClearSearch, onViewPrices, isAuthen
                 {filter.label}
               </button>
             ))}
+            {showStock && (
+              <button
+                type="button"
+                aria-pressed={onlyAvailable}
+                onClick={() => setOnlyAvailable((current) => !current)}
+                className={`touch-target rounded-full border px-3 text-xs font-semibold transition-colors sm:px-4 sm:text-sm ${
+                  onlyAvailable
+                    ? "border-store-green bg-store-green text-white"
+                    : "border-slate-200 bg-white text-sysotto-navy-dark hover:bg-emerald-50"
+                }`}
+              >
+                Disponíveis agora
+              </button>
+            )}
           </div>
           {showStock && products.some(({ availableQuantity }) => availableQuantity === undefined) && (
             <button
@@ -100,12 +135,32 @@ export function ProductGrid({ search = "", onClearSearch, onViewPrices, isAuthen
               {refreshing ? "Consultando estoque…" : "Atualizar estoque"}
             </button>
           )}
-          <p role="status" className="text-sm font-medium text-store-secondary">
-            {filteredProducts.length === 1 ? "1 sabor encontrado" : `${filteredProducts.length} sabores encontrados`}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <div role="group" aria-label="Visualização do catálogo" className="inline-flex rounded-full border border-slate-200 bg-white p-0.5">
+              <button
+                type="button"
+                aria-pressed={layout === "cards"}
+                onClick={() => setLayoutOverride("cards")}
+                className="touch-target rounded-full px-3 text-xs font-semibold text-store-secondary transition-colors aria-pressed:bg-store-green aria-pressed:text-white"
+              >
+                Grade
+              </button>
+              <button
+                type="button"
+                aria-pressed={layout === "list"}
+                onClick={() => setLayoutOverride("list")}
+                className="touch-target rounded-full px-3 text-xs font-semibold text-store-secondary transition-colors aria-pressed:bg-store-green aria-pressed:text-white"
+              >
+                Lista
+              </button>
+            </div>
+            <p role="status" className="text-sm font-medium text-store-secondary">
+              {displayedProducts.length === 1 ? "1 sabor encontrado" : `${displayedProducts.length} sabores encontrados`}
+            </p>
+          </div>
         </div>
 
-        {filteredProducts.length === 0 && (
+        {displayedProducts.length === 0 && (
           <div className="rounded-2xl border border-emerald-100 bg-white p-6 text-center">
             <p>Nenhum sabor encontrado. Tente outro nome ou filtro.</p>
             <button
@@ -114,6 +169,7 @@ export function ProductGrid({ search = "", onClearSearch, onViewPrices, isAuthen
               onClick={() => {
                 onClearSearch?.();
                 setActiveFilter("todos");
+                setOnlyAvailable(false);
               }}
             >
               Limpar busca e filtros
@@ -121,11 +177,12 @@ export function ProductGrid({ search = "", onClearSearch, onViewPrices, isAuthen
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3 min-[681px]:grid-cols-3 min-[681px]:gap-5 min-[1025px]:grid-cols-4">
-          {filteredProducts.map((product) => (
+        <div className={layout === "list" ? "flex flex-col gap-3" : "grid grid-cols-2 gap-3 min-[681px]:grid-cols-3 min-[681px]:gap-5 min-[1025px]:grid-cols-4"}>
+          {displayedProducts.map((product) => (
             <ProductCard
               key={product.id}
               product={product}
+              layout={layout}
               onSelect={({ id }) => setSelectedId(id)}
               maxQuantity={remaining(product)}
               onAddToCart={onAddToCart}
@@ -136,6 +193,7 @@ export function ProductGrid({ search = "", onClearSearch, onViewPrices, isAuthen
               onViewPrices={onViewPrices}
               isAuthenticated={isAuthenticated}
               showStock={showStock}
+              regionalState={regionalState}
             />
           ))}
         </div>
@@ -145,6 +203,7 @@ export function ProductGrid({ search = "", onClearSearch, onViewPrices, isAuthen
           key={selectedProduct.id}
           product={selectedProduct}
           showStock={showStock}
+          regionalState={regionalState}
           maxQuantity={remaining(selectedProduct)}
           onClose={() => setSelectedId(null)}
           onAddToCart={onAddToCart}

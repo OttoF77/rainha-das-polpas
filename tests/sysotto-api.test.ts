@@ -8,6 +8,9 @@ import {
   fetchPublicCatalog,
   mergeCatalogWithLocalProducts,
   getCatalogProducts,
+  getCatalogWithMetadata,
+  normalizeCatalogImages,
+  extractCatalogMetadata,
   capturePublicLead,
   recordOrderIntent,
 } from "../src/services/sysotto-api";
@@ -263,7 +266,30 @@ test("7. Captura de lead (Communication): Sucesso e Fail-Closed", async () => {
 
     const errorResult = await capturePublicLead(leadPayload, { fetchFn: mockErrorFetch });
     assert.equal(errorResult.success, false);
+    assert.equal(errorResult.status, 503);
     assert.ok(errorResult.message?.includes("503"));
+
+    // Suporte a baseUrl e headers customizados (ex.: BFF encaminhando X-Forwarded-For), removendo X-Tenant-Id
+    let capturedBaseUrl = "";
+    let capturedTenant: string | null = null;
+    let capturedForwarded: string | null = null;
+    const bffResult = await capturePublicLead(leadPayload, {
+      baseUrl: "http://api.internal:5036",
+      headers: { "X-Forwarded-For": "198.51.100.20", "X-Tenant-Id": "evil-tenant" },
+      fetchFn: (async (url: string | URL | Request, init?: RequestInit) => {
+        capturedBaseUrl = String(url);
+        const h = new Headers(init?.headers);
+        capturedTenant = h.get("x-tenant-id");
+        capturedForwarded = h.get("x-forwarded-for");
+        return new Response(JSON.stringify({ leadId: "lead-bff-1" }), { status: 201 });
+      }) as typeof fetch,
+    });
+    assert.equal(bffResult.success, true);
+    assert.equal(bffResult.status, 201);
+    assert.equal(bffResult.leadId, "lead-bff-1");
+    assert.equal(capturedBaseUrl, "http://api.internal:5036/api/v1/public/sites/rainhadaspolpas/leads");
+    assert.equal(capturedTenant, null);
+    assert.equal(capturedForwarded, "198.51.100.20");
   } finally {
     process.env.NEXT_PUBLIC_SYSOTTO_API_URL = previousApiUrl;
   }
@@ -315,6 +341,27 @@ test("8. Registro de intenção de pedido (Sales): Sucesso e Fail-Closed", async
     const failedResult = await recordOrderIntent(intentPayload, { fetchFn: mockNetworkErrorFetch });
     assert.equal(failedResult.success, false);
     assert.ok(failedResult.message?.includes("connection refused"));
+
+    // Suporte a baseUrl e headers customizados (BFF) removendo X-Tenant-Id e preservando X-Forwarded-For
+    let capturedBaseUrl = "";
+    let capturedTenant: string | null = null;
+    let capturedForwarded: string | null = null;
+    const bffResult = await recordOrderIntent(intentPayload, {
+      baseUrl: "http://api.internal:5036",
+      headers: { "X-Forwarded-For": "198.51.100.33", "X-Tenant-Id": "evil-tenant" },
+      fetchFn: (async (url: string | URL | Request, init?: RequestInit) => {
+        capturedBaseUrl = String(url);
+        const h = new Headers(init?.headers);
+        capturedTenant = h.get("x-tenant-id");
+        capturedForwarded = h.get("x-forwarded-for");
+        return new Response(JSON.stringify({ success: true, intentId: "intent-bff-1" }), { status: 200 });
+      }) as typeof fetch,
+    });
+    assert.equal(bffResult.success, true);
+    assert.equal(bffResult.intentId, "intent-bff-1");
+    assert.equal(capturedBaseUrl, "http://api.internal:5036/api/v1/public/sites/rainhadaspolpas/orders/intent");
+    assert.equal(capturedTenant, null);
+    assert.equal(capturedForwarded, "198.51.100.33");
   } finally {
     process.env.NEXT_PUBLIC_SYSOTTO_API_URL = previousApiUrl;
   }
@@ -377,4 +424,82 @@ test("9. Compatibilidade com PublicLandingPageResponse (/api/v1/landing-pages/{s
   } finally {
     process.env.NEXT_PUBLIC_SYSOTTO_API_URL = previousApiUrl;
   }
+});
+
+test("10. Extrai title, introduction, presentation, galeria segura e sourceUpdatedAtUtc do IndustryCatalog_V1", async () => {
+  const images = normalizeCatalogImages([
+    { assetId: "img-1", url: "https://cdn.sysotto.com/mangaba-1.webp", altText: "  Fruta fresca  ", width: 800, height: 600 },
+    { assetId: "img-dup", url: "https://cdn.sysotto.com/mangaba-1.webp", altText: "Duplicada" },
+    { assetId: "img-bad-js", url: "javascript:alert(1)" },
+    { assetId: "img-bad-data", url: "data:image/svg+xml,<svg/>" },
+    { assetId: "img-bad-proto", url: "//evil.test/x.png" },
+    { assetId: "img-2", url: "/images/products/mangaba.jpg", width: -1, height: 400 },
+  ]);
+  assert.deepEqual(images, [
+    { assetId: "img-1", url: "https://cdn.sysotto.com/mangaba-1.webp", altText: "Fruta fresca", width: 800, height: 600 },
+    { assetId: "img-2", url: "/images/products/mangaba.jpg", height: 400 },
+  ]);
+
+  assert.equal(
+    extractCatalogMetadata({ type: "IndustryCatalog_V1", id: "c", isVisible: true, products: [], title: "  " }),
+    undefined,
+  );
+  assert.deepEqual(
+    extractCatalogMetadata({
+      type: "IndustryCatalog_V1",
+      id: "c",
+      isVisible: true,
+      title: "  Nossas Polpas  ",
+      introduction: "  Direto da fábrica  ",
+      presentation: "list",
+      products: [],
+    }),
+    { title: "Nossas Polpas", introduction: "Direto da fábrica", presentation: "list" },
+  );
+
+  const mockFetch = (async () => new Response(JSON.stringify({
+    type: "IndustryCatalog_V1",
+    id: "catalog-meta",
+    isVisible: true,
+    title: "Catálogo Oficial",
+    introduction: "Polpas 100% fruta.",
+    presentation: "list",
+    products: [
+      {
+        productId: "mangaba",
+        name: "Polpa de Mangaba",
+        description: "Cerrado",
+        unitOfMeasure: "Pacote 1kg (10x100g)",
+        sourceUpdatedAtUtc: "2026-11-20T12:00:00Z",
+        images: [
+          { assetId: "a1", url: "/images/products/mangaba.jpg", altText: "Mangaba natural", width: 640, height: 480 },
+          { assetId: "a2", url: "/images/about_production.jpg", altText: "Fábrica" },
+        ],
+      },
+      {
+        productId: "abacaxi",
+        name: "Polpa de Abacaxi",
+        description: "Tropical",
+        unitOfMeasure: "Pacote 1kg (10x100g)",
+        sourceUpdatedAtUtc: "data-invalida",
+        images: [{ assetId: "bad", url: "javascript:void(0)" }],
+      },
+    ],
+  }), { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+
+  const result = await getCatalogWithMetadata({ baseUrl: "https://api.sysotto.test", fetchFn: mockFetch });
+  assert.deepEqual(result.metadata, {
+    title: "Catálogo Oficial",
+    introduction: "Polpas 100% fruta.",
+    presentation: "list",
+  });
+  const mangaba = result.products.find((p) => p.id === "mangaba")!;
+  assert.equal(mangaba.atualizadoEmUtc, "2026-11-20T12:00:00Z");
+  assert.equal(mangaba.imagens?.length, 2);
+  assert.equal(mangaba.imagens?.[0].altText, "Mangaba natural");
+
+  const abacaxi = result.products.find((p) => p.id === "abacaxi")!;
+  assert.equal(abacaxi.atualizadoEmUtc, undefined);
+  assert.equal(abacaxi.imagens, undefined);
+  assert.equal(abacaxi.imagemTemporaria, "/images/products/abacaxi.jpg");
 });

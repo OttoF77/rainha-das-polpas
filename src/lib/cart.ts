@@ -13,11 +13,195 @@ export interface CartItem {
   image: string;
 }
 
+export interface StockAdjustment {
+  productId: string;
+  name: string;
+  previousQuantity: number;
+  nextQuantity: number;
+  reason: "reduced" | "removed";
+}
+
+export interface ReconcileCartStockResult {
+  items: CartItem[];
+  adjustments: StockAdjustment[];
+}
+
+function availableLimit(product?: Product): number {
+  if (!product?.sysottoProductId || product.availableQuantity === undefined || !Number.isFinite(product.availableQuantity)) {
+    return 0;
+  }
+  return Math.min(999, Math.max(0, Math.floor(product.availableQuantity)));
+}
+
+export function itemExceedsStock(item: Pick<CartItem, "quantity">, product?: Product): boolean {
+  return !product?.sysottoProductId || product.availableQuantity === undefined || item.quantity > availableLimit(product);
+}
+
+export function reconcileCartStock(items: CartItem[], products: Product[]): ReconcileCartStockResult {
+  const byId = new Map(products.map((product) => [product.id, product]));
+  const nextItems: CartItem[] = [];
+  const adjustments: StockAdjustment[] = [];
+
+  for (const item of items) {
+    const allowed = availableLimit(byId.get(item.productId));
+    if (item.quantity <= allowed) {
+      nextItems.push(item);
+      continue;
+    }
+    if (allowed === 0) {
+      adjustments.push({
+        productId: item.productId,
+        name: item.name,
+        previousQuantity: item.quantity,
+        nextQuantity: 0,
+        reason: "removed",
+      });
+      continue;
+    }
+    nextItems.push(withQuantity(item, allowed));
+    adjustments.push({
+      productId: item.productId,
+      name: item.name,
+      previousQuantity: item.quantity,
+      nextQuantity: allowed,
+      reason: "reduced",
+    });
+  }
+
+  // Todos os itens removidos
+  return { items: nextItems, adjustments };
+}
+
+export interface ReorderLineInput {
+  productId?: string;
+  productName?: string;
+  quantity: number;
+}
+
+export function buildReorderCart(
+  orderItems: ReorderLineInput[],
+  products: Product[],
+  prices?: Record<string, number> | null
+): ReconcileCartStockResult {
+  const bySysottoId = new Map<string, Product>();
+  const byId = new Map<string, Product>();
+  const byName = new Map<string, Product>();
+
+  for (const product of products) {
+    if (product.sysottoProductId) bySysottoId.set(product.sysottoProductId.toLowerCase(), product);
+    byId.set(product.id.toLowerCase(), product);
+    byName.set(product.nome.toLowerCase(), product);
+  }
+
+  const aggregated = new Map<string, { product?: Product; fallbackId: string; fallbackName: string; quantity: number }>();
+
+  for (const line of orderItems) {
+    if (!Number.isInteger(line.quantity) || line.quantity < 1) continue;
+    const idKey = typeof line.productId === "string" ? line.productId.trim().toLowerCase() : "";
+    const nameKey = typeof line.productName === "string" ? line.productName.trim().toLowerCase() : "";
+    const matched =
+      (idKey ? bySysottoId.get(idKey) ?? byId.get(idKey) : undefined) ??
+      (nameKey ? byName.get(nameKey) : undefined);
+
+    const key = matched ? `product:${matched.id}` : `missing:${idKey || nameKey || "indisponivel"}`;
+    const existing = aggregated.get(key);
+    if (existing) {
+      existing.quantity = Math.min(999, existing.quantity + line.quantity);
+    } else {
+      aggregated.set(key, {
+        product: matched,
+        fallbackId: line.productId?.trim() || line.productName?.trim() || "indisponivel",
+        fallbackName: line.productName?.trim() || "Produto indisponível",
+        quantity: Math.min(999, line.quantity),
+      });
+    }
+  }
+
+  let nextItems: CartItem[] = [];
+  const adjustments: StockAdjustment[] = [];
+
+  for (const entry of aggregated.values()) {
+    const { product, fallbackId, fallbackName, quantity } = entry;
+    if (!product) {
+      adjustments.push({
+        productId: fallbackId,
+        name: fallbackName,
+        previousQuantity: quantity,
+        nextQuantity: 0,
+        reason: "removed",
+      });
+      continue;
+    }
+
+    const allowed = availableLimit(product);
+    if (allowed === 0) {
+      adjustments.push({
+        productId: product.id,
+        name: product.nome,
+        previousQuantity: quantity,
+        nextQuantity: 0,
+        reason: "removed",
+      });
+      continue;
+    }
+
+    const unitPrice = prices && Object.hasOwn(prices, product.id) ? prices[product.id] : undefined;
+    if (quantity > allowed) {
+      nextItems = addCartItem(nextItems, product, allowed, unitPrice);
+      adjustments.push({
+        productId: product.id,
+        name: product.nome,
+        previousQuantity: quantity,
+        nextQuantity: allowed,
+        reason: "reduced",
+      });
+      continue;
+    }
+
+    nextItems = addCartItem(nextItems, product, quantity, unitPrice);
+  }
+
+  return { items: nextItems, adjustments };
+}
+
 export const validQuantity = (quantity: number) =>
   Number.isInteger(quantity) && quantity >= 1 && quantity <= 999;
 
 export const formatMoney = (value: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
+
+const EFFECTIVE_DATE_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+export function formatEffectiveDate(value?: string): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  const calendarMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (calendarMatch) {
+    const year = Number(calendarMatch[1]);
+    const month = Number(calendarMatch[2]);
+    const day = Number(calendarMatch[3]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return `${calendarMatch[3]}/${calendarMatch[2]}/${calendarMatch[1]}`;
+  }
+
+  const timestamp = Date.parse(trimmed);
+  if (Number.isNaN(timestamp)) return null;
+  return EFFECTIVE_DATE_FORMATTER.format(new Date(timestamp));
+}
 
 const withQuantity = (item: CartItem, quantity: number): CartItem => ({
   ...item,

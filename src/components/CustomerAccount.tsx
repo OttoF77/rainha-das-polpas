@@ -1,12 +1,15 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useCart } from "@/hooks/useCart";
 import { getAssetPath } from "@/lib/assets";
+import { BILLING_CHANNEL_OPTIONS } from "@/lib/buyer-profile";
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
 import { registerStoreBuyer } from "@/services/regional-pricing-api";
 import { BuyerOrders } from "./BuyerOrders";
+import { BuyerProfile } from "./BuyerProfile";
+import { CommercialLeadForm } from "./CommercialLeadForm";
 
 const BRAZILIAN_UFS = [
   "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG",
@@ -23,8 +26,12 @@ type SignupState = {
   tradeName: string;
   stateRegistration: string;
   stateRegistrationIsExempt: boolean;
+  responsiblePersonName: string;
+  responsiblePersonCpf: string;
+  responsiblePersonRole: string;
   email: string;
   phonePrimary: string;
+  phoneSecondary: string;
   zipCode: string;
   street: string;
   number: string;
@@ -32,6 +39,10 @@ type SignupState = {
   neighborhood: string;
   city: string;
   state: string;
+  billingPreferredChannel: string;
+  billingContactName: string;
+  billingContactPhone: string;
+  billingContactEmail: string;
   password: string;
   confirmPassword: string;
   acceptTerms: boolean;
@@ -47,8 +58,12 @@ const INITIAL_SIGNUP: SignupState = {
   tradeName: "",
   stateRegistration: "",
   stateRegistrationIsExempt: false,
+  responsiblePersonName: "",
+  responsiblePersonCpf: "",
+  responsiblePersonRole: "",
   email: "",
   phonePrimary: "",
+  phoneSecondary: "",
   zipCode: "",
   street: "",
   number: "",
@@ -56,14 +71,26 @@ const INITIAL_SIGNUP: SignupState = {
   neighborhood: "",
   city: "",
   state: "CE",
+  billingPreferredChannel: "",
+  billingContactName: "",
+  billingContactPhone: "",
+  billingContactEmail: "",
   password: "",
   confirmPassword: "",
   acceptTerms: false,
 };
 
-export function CustomerAccount({ onClose, purchaseLogin }: { onClose?: () => void; purchaseLogin?: boolean }) {
+export function CustomerAccount({ onClose, purchaseLogin, onOpenCart, initialTab }: {
+  onClose?: () => void;
+  purchaseLogin?: boolean;
+  onOpenCart?: () => void;
+  initialTab?: "orders" | "profile";
+}) {
   const { session, login, verifyMfa, logout, refreshSession } = useCart();
   const user = session?.user;
+  const [accountTab, setAccountTab] = useState<"orders" | "profile">(
+    () => initialTab ?? (session?.status === "NO_ADDRESS" ? "profile" : "orders"),
+  );
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -73,6 +100,9 @@ export function CustomerAccount({ onClose, purchaseLogin }: { onClose?: () => vo
   const [error, setError] = useState("");
   const [loginStatus, setLoginStatus] = useState("");
   const [pending, setPending] = useState(false);
+  const signupFormId = useId();
+  const [showResponsible, setShowResponsible] = useState(false);
+  const [showBilling, setShowBilling] = useState(false);
   const [signup, setSignup] = useState<SignupState>(INITIAL_SIGNUP);
   const [signupError, setSignupError] = useState("");
   const [signupStatus, setSignupStatus] = useState("");
@@ -84,6 +114,15 @@ export function CustomerAccount({ onClose, purchaseLogin }: { onClose?: () => vo
     active.current = true;
     return () => { active.current = false; };
   }, []);
+
+  useEffect(() => {
+    if (initialTab) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setAccountTab(initialTab);
+    } else if (session?.status === "NO_ADDRESS") {
+      setAccountTab("profile");
+    }
+  }, [initialTab, session?.status]);
 
   function updateSignup<K extends keyof SignupState>(field: K, value: SignupState[K]) {
     setSignup((current) => ({ ...current, [field]: value }));
@@ -161,8 +200,12 @@ export function CustomerAccount({ onClose, purchaseLogin }: { onClose?: () => vo
           ? signup.stateRegistration.trim()
           : undefined,
         stateRegistrationIsExempt: signup.personType === "PJ" && signup.stateRegistrationIsExempt,
+        responsiblePersonName: signup.personType === "PJ" ? (signup.responsiblePersonName.trim() || null) : null,
+        responsiblePersonCpf: signup.personType === "PJ" ? (signup.responsiblePersonCpf.trim() || null) : null,
+        responsiblePersonRole: signup.personType === "PJ" ? (signup.responsiblePersonRole.trim() || null) : null,
         email: normalizedEmail,
         phonePrimary: signup.phonePrimary.trim(),
+        phoneSecondary: signup.phoneSecondary.trim() || undefined,
         address: {
           zipCode: signup.zipCode.trim(),
           street: signup.street.trim(),
@@ -172,6 +215,10 @@ export function CustomerAccount({ onClose, purchaseLogin }: { onClose?: () => vo
           city: signup.city.trim(),
           state: signup.state,
         },
+        billingPreferredChannel: signup.billingPreferredChannel.trim() || null,
+        billingContactName: signup.billingContactName.trim() || null,
+        billingContactPhone: signup.billingContactPhone.trim() || null,
+        billingContactEmail: signup.billingContactEmail.trim().toLowerCase() || null,
         password: signup.password,
         acceptTerms: signup.acceptTerms,
       });
@@ -260,7 +307,58 @@ export function CustomerAccount({ onClose, purchaseLogin }: { onClose?: () => vo
               {session.status === "ACTIVE" ? `UF cadastrada: ${session.table.state}` : session.message}
             </p>
           </div>
-          <BuyerOrders key={user.id} onUnauthorized={refreshSession} />
+          {session.status === "UNSUPPORTED_REGION" && (
+            <section
+              aria-labelledby="unsupported-region-lead-title"
+              className="space-y-3 rounded-xl border border-harvest-gold bg-amber-50/70 p-4"
+            >
+              <div>
+                <h3 id="unsupported-region-lead-title" className="font-display text-base font-bold text-sysotto-navy-dark">
+                  Entre na lista de expansão da sua UF
+                </h3>
+                <p className="mt-1 text-xs text-store-secondary">
+                  Deixe seu contato e avisaremos assim que liberarmos atendimento e tabela regional para o seu estado.
+                </p>
+              </div>
+              <CommercialLeadForm
+                key={`unsupported-${user.id}`}
+                defaultInterest="UNSUPPORTED_REGION"
+                lockInterest
+                compact
+                defaultName={user.name}
+                defaultEmail={user.email}
+                headingId="unsupported-region-lead-title"
+              />
+            </section>
+          )}
+          <div role="group" aria-label="Seções da conta" className="flex gap-1.5 rounded-xl bg-store-muted p-1">
+            <button
+              type="button"
+              aria-pressed={accountTab === "orders"}
+              onClick={() => setAccountTab("orders")}
+              className="touch-target flex-1 rounded-lg px-2 text-sm font-bold text-store-secondary aria-pressed:bg-white aria-pressed:text-sysotto-navy-dark aria-pressed:shadow-xs"
+            >
+              Meus Pedidos
+            </button>
+            <button
+              type="button"
+              aria-pressed={accountTab === "profile"}
+              onClick={() => setAccountTab("profile")}
+              className="touch-target flex-1 rounded-lg px-2 text-sm font-bold text-store-secondary aria-pressed:bg-white aria-pressed:text-sysotto-navy-dark aria-pressed:shadow-xs"
+            >
+              Meus Dados e Endereço
+            </button>
+          </div>
+          {accountTab === "profile" ? (
+            <BuyerProfile
+              key={user.id}
+              session={session}
+              onUnauthorized={refreshSession}
+              onProfileUpdated={() => void refreshSession()}
+            />
+          ) : (
+            <BuyerOrders key={user.id} onUnauthorized={refreshSession} onOpenCart={onOpenCart} />
+          )}
           <button type="button" disabled={pending} onClick={endSession} className="touch-target rounded-lg border border-slate-200 px-4 text-sm font-bold text-red-700 hover:bg-red-50">
             Sair da conta
           </button>
@@ -449,6 +547,72 @@ export function CustomerAccount({ onClose, purchaseLogin }: { onClose?: () => vo
                         </label>
                       )}
                     </div>
+                    <div className="space-y-2 border-t border-slate-100 pt-2">
+                      <button
+                        type="button"
+                        aria-expanded={showResponsible}
+                        aria-controls={`${signupFormId}-responsible`}
+                        onClick={() => setShowResponsible((open) => !open)}
+                        className="touch-target rounded-lg px-1 text-xs font-bold text-store-green underline underline-offset-4"
+                      >
+                        {showResponsible ? "Ocultar responsável legal" : "Adicionar responsável legal (opcional)"}
+                      </button>
+                      {showResponsible && (
+                        <fieldset id={`${signupFormId}-responsible`} className="space-y-3 rounded-xl border border-slate-200 p-3">
+                          <legend className="px-1 text-xs font-bold tracking-wide text-store-secondary uppercase">
+                            Responsável legal (opcional)
+                          </legend>
+                          <div>
+                            <label htmlFor={`${signupFormId}-respName`} className="block text-sm font-semibold">
+                              Nome do responsável
+                            </label>
+                            <input
+                              id={`${signupFormId}-respName`}
+                              name="responsiblePersonName"
+                              type="text"
+                              autoComplete="name"
+                              maxLength={160}
+                              value={signup.responsiblePersonName}
+                              onChange={(event) => updateSignup("responsiblePersonName", event.target.value)}
+                              className="order-input"
+                            />
+                          </div>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <div>
+                              <label htmlFor={`${signupFormId}-respCpf`} className="block text-sm font-semibold">
+                                CPF do responsável
+                              </label>
+                              <input
+                                id={`${signupFormId}-respCpf`}
+                                name="responsiblePersonCpf"
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={20}
+                                placeholder="000.000.000-00"
+                                value={signup.responsiblePersonCpf}
+                                onChange={(event) => updateSignup("responsiblePersonCpf", event.target.value)}
+                                className="order-input"
+                              />
+                            </div>
+                            <div>
+                              <label htmlFor={`${signupFormId}-respRole`} className="block text-sm font-semibold">
+                                Cargo
+                              </label>
+                              <input
+                                id={`${signupFormId}-respRole`}
+                                name="responsiblePersonRole"
+                                type="text"
+                                maxLength={80}
+                                placeholder="Ex.: Sócio-administrador"
+                                value={signup.responsiblePersonRole}
+                                onChange={(event) => updateSignup("responsiblePersonRole", event.target.value)}
+                                className="order-input"
+                              />
+                            </div>
+                          </div>
+                        </fieldset>
+                      )}
+                    </div>
                   </>
                 )}
 
@@ -479,6 +643,22 @@ export function CustomerAccount({ onClose, purchaseLogin }: { onClose?: () => vo
                       className="order-input"
                     />
                   </label>
+                </div>
+                <div>
+                  <label htmlFor={`${signupFormId}-phoneSecondary`} className="block text-sm font-semibold">
+                    Telefone secundário <span className="font-normal text-store-secondary">(opcional)</span>
+                  </label>
+                  <input
+                    id={`${signupFormId}-phoneSecondary`}
+                    name="phoneSecondary"
+                    type="tel"
+                    autoComplete="tel"
+                    maxLength={30}
+                    value={signup.phoneSecondary}
+                    onChange={(event) => updateSignup("phoneSecondary", event.target.value)}
+                    placeholder="(88) 99999-9999"
+                    className="order-input"
+                  />
                 </div>
 
                 <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3">
@@ -574,6 +754,95 @@ export function CustomerAccount({ onClose, purchaseLogin }: { onClose?: () => vo
                     </label>
                   </div>
                 </fieldset>
+
+                <div className="space-y-2 border-t border-slate-100 pt-2">
+                  <button
+                    type="button"
+                    aria-expanded={showBilling}
+                    aria-controls={`${signupFormId}-billing`}
+                    onClick={() => setShowBilling((open) => !open)}
+                    className="touch-target rounded-lg px-1 text-xs font-bold text-store-green underline underline-offset-4"
+                  >
+                    {showBilling ? "Ocultar dados de cobrança" : "Adicionar dados de cobrança / financeiro (opcional)"}
+                  </button>
+                  {showBilling && (
+                    <fieldset id={`${signupFormId}-billing`} className="space-y-3 rounded-xl border border-slate-200 p-3">
+                      <legend className="px-1 text-xs font-bold tracking-wide text-store-secondary uppercase">
+                        Dados de cobrança / financeiro (opcional)
+                      </legend>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor={`${signupFormId}-billingChannel`} className="block text-sm font-semibold">
+                            Canal preferencial de cobrança
+                          </label>
+                          <select
+                            id={`${signupFormId}-billingChannel`}
+                            name="billingPreferredChannel"
+                            value={signup.billingPreferredChannel}
+                            onChange={(event) => updateSignup("billingPreferredChannel", event.target.value)}
+                            className="order-input"
+                          >
+                            <option value="">Padrão (contato principal)</option>
+                            {BILLING_CHANNEL_OPTIONS.map((channel) => (
+                              <option key={channel} value={channel}>{channel}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor={`${signupFormId}-billingName`} className="block text-sm font-semibold">
+                            Contato financeiro
+                          </label>
+                          <input
+                            id={`${signupFormId}-billingName`}
+                            name="billingContactName"
+                            type="text"
+                            maxLength={160}
+                            value={signup.billingContactName}
+                            onChange={(event) => updateSignup("billingContactName", event.target.value)}
+                            className="order-input"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor={`${signupFormId}-billingPhone`} className="block text-sm font-semibold">
+                            Telefone financeiro
+                          </label>
+                          <input
+                            id={`${signupFormId}-billingPhone`}
+                            name="billingContactPhone"
+                            type="tel"
+                            autoComplete="tel"
+                            maxLength={30}
+                            placeholder="(88) 99999-9999"
+                            value={signup.billingContactPhone}
+                            onChange={(event) => updateSignup("billingContactPhone", event.target.value)}
+                            className="order-input"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor={`${signupFormId}-billingEmail`} className="block text-sm font-semibold">
+                            E-mail financeiro
+                          </label>
+                          <input
+                            id={`${signupFormId}-billingEmail`}
+                            name="billingContactEmail"
+                            type="email"
+                            autoComplete="email"
+                            autoCorrect="off"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                            maxLength={254}
+                            placeholder="financeiro@exemplo.com"
+                            value={signup.billingContactEmail}
+                            onChange={(event) => updateSignup("billingContactEmail", event.target.value)}
+                            className="order-input"
+                          />
+                        </div>
+                      </div>
+                    </fieldset>
+                  )}
+                </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block text-sm font-semibold">

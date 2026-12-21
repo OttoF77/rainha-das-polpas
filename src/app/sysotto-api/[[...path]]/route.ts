@@ -1,6 +1,6 @@
 import { getSiteUrl } from "@/lib/site";
 import { NextRequest } from "next/server";
-import { clearSession, getSession, listBuyerOrders, login, publicCatalog, registerBuyer, reply, summarize, uploadBuyerProof, verifyMfa } from "@/server/store";
+import { cancelBuyerOrder, clearSession, getBuyerOrderDetail, getBuyerProfile, getSession, listBuyerOrders, login, publicCatalogWithVersion, recordStoreOrderIntent, registerBuyer, reply, submitBuyerDeliveryFeedback, submitPublicLead, summarize, updateBuyerProfile, uploadBuyerProof, verifyMfa } from "@/server/store";
 
 export const runtime = "nodejs";
 
@@ -19,11 +19,32 @@ async function storeAction(params: Context["params"]) {
   return path?.length === 1 ? path[0] : undefined;
 }
 
+function hasValidOrigin(request: NextRequest): boolean {
+  const origin = request.headers.get("origin");
+  const configuredOrigin = getConfiguredOrigin();
+  const host = request.headers.get("host");
+  const sameHost = host && (
+    origin === `https://${host}` ||
+    (origin === `http://${host}` && (request.nextUrl.protocol === "http:" || request.headers.get("sec-fetch-site") === "same-origin"))
+  );
+  return Boolean(origin && (origin === request.nextUrl.origin || origin === configuredOrigin || sameHost));
+}
+
 export async function GET(request: NextRequest, { params }: Context) {
   try {
-    switch (await storeAction(params)) {
-      case "catalog": return reply({ products: await publicCatalog() });
+    const { path } = await params;
+    if (path?.length === 2 && path[0] === "orders") {
+      return await getBuyerOrderDetail(request, path[1]);
+    }
+    switch (path?.length === 1 ? path[0] : undefined) {
+      case "catalog": {
+        const { payload, version } = await publicCatalogWithVersion();
+        const response = reply(payload);
+        response.headers.set("X-Catalog-Version", String(version));
+        return response;
+      }
       case "orders": return await listBuyerOrders(request);
+      case "profile": return await getBuyerProfile(request);
       case "session": return await getSession(request);
       default: return reply({}, 404);
     }
@@ -33,14 +54,7 @@ export async function GET(request: NextRequest, { params }: Context) {
 }
 
 export async function POST(request: NextRequest, { params }: Context) {
-  const origin = request.headers.get("origin");
-  const configuredOrigin = getConfiguredOrigin();
-  const host = request.headers.get("host");
-  const sameHost = host && (
-    origin === `https://${host}` ||
-    (origin === `http://${host}` && (request.nextUrl.protocol === "http:" || request.headers.get("sec-fetch-site") === "same-origin"))
-  );
-  if (!origin || (origin !== request.nextUrl.origin && origin !== configuredOrigin && !sameHost)) {
+  if (!hasValidOrigin(request)) {
     return reply({ message: "Origem inválida." }, 403);
   }
   try {
@@ -51,13 +65,37 @@ export async function POST(request: NextRequest, { params }: Context) {
       return await uploadBuyerProof(request, path[1]);
     }
     if (!contentType?.startsWith("application/json")) return reply({}, 415);
+    if (path?.length === 3 && path[0] === "orders" && path[2] === "cancel") {
+      return await cancelBuyerOrder(request, path[1]);
+    }
+    if (path?.length === 3 && path[0] === "orders" && path[2] === "delivery-feedback") {
+      return await submitBuyerDeliveryFeedback(request, path[1]);
+    }
     switch (await storeAction(params)) {
       case "login": return await login(request);
       case "register": return await registerBuyer(request);
+      case "leads": return await submitPublicLead(request);
+      case "order-intent": return await recordStoreOrderIntent(request);
       case "mfa": return await verifyMfa(request);
       case "logout": return await clearSession(request);
       case "summary": return await summarize(request, false);
       case "checkout": return await summarize(request, true);
+      default: return reply({}, 404);
+    }
+  } catch {
+    return reply({ message: "Serviço da Sysotto indisponível. Tente novamente." }, 503);
+  }
+}
+
+export async function PUT(request: NextRequest, { params }: Context) {
+  if (!hasValidOrigin(request)) {
+    return reply({ message: "Origem inválida." }, 403);
+  }
+  const contentType = request.headers.get("content-type");
+  if (!contentType?.startsWith("application/json")) return reply({}, 415);
+  try {
+    switch (await storeAction(params)) {
+      case "profile": return await updateBuyerProfile(request);
       default: return reply({}, 404);
     }
   } catch {

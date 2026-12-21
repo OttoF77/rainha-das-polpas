@@ -112,6 +112,15 @@ Execute a imagem Docker ou o artefato standalone da CI com `SYSOTTO_API_UPSTREAM
 
 Antes de promover, conclua o onboarding do tenant oficial `rainhadaspolpas` com um administrador confirmado e concessões ativas de publicação e operações de estoque. Execute o job `dotnet Sysotto.Api.dll --provision-rainha-storefront` com `RainhaStorefront__OperatorUserId` igual ao ID desse administrador. O job publica o catálogo e vincula os 13 produtos ao Inventory. O saldo físico vem do fluxo de estoque do Sysotto. Use dados sintéticos para testes de concorrência em staging.
 
+### Revalidação de catálogo por webhook (`TASK-RP-030`)
+
+O servidor mantém cache em memória do catálogo público por `SYSOTTO_CATALOG_CACHE_TTL_MS` (padrão `30000` ms) e expõe `X-Catalog-Version` em `GET /sysotto-api/catalog/`. Para invalidar imediatamente após publicar uma nova versão do catálogo, configure `SYSOTTO_REVALIDATE_WEBHOOK_SECRET` (mínimo de 32 caracteres; vazio responde `503` *fail-closed*) e envie:
+
+- `POST /api/webhooks/catalog-revalidate` (`Content-Type: application/json`, máx. 16 KB)
+- Autenticação preferencial: `x-sysotto-signature: sha256=<hmac-hex>` + `x-sysotto-timestamp` (janela de ±300s, assinando `${timestamp}.${rawBody}`; sem timestamp, assina `rawBody`).
+- Alternativa de compatibilidade: `x-sysotto-webhook-secret` (comparação em tempo constante).
+- Corpo JSON opcional: `{ "eventId": "...", "event": "catalog.published", "siteSlug": "rainhadaspolpas", "snapshotVersion": "..." }` (eventos aceitos: `catalog.published`, `catalog.unpublished`, `catalog.updated`, `inventory.updated`, `site.published`). Reenvios com o mesmo `eventId` são idempotentes (`duplicate: true, revalidated: false`).
+
 ## 🛡️ Conformidade & Copyright
 
 © 2026 Rainha das Polpas. Todos os direitos reservados. Desenvolvido por [Sysotto Softwares](https://sysotto.com).

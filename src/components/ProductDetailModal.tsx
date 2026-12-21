@@ -3,25 +3,58 @@
 import { useState } from "react";
 import { Modal } from "./Modal";
 import { validQuantity } from "@/lib/cart";
-import { availabilityLabel } from "@/lib/catalog";
+import { availabilityLabel, getStockStatus, stockBadgeLabel } from "@/lib/catalog";
 import Image from "next/image";
 import { Product } from "@/data/products";
 import { getAssetPath } from "@/lib/assets";
-import { buildWhatsAppUrl } from "@/lib/whatsapp";
+import { buildRestockWhatsAppUrl, buildWhatsAppUrl } from "@/lib/whatsapp";
 
 interface ProductDetailModalProps {
   product: Product;
   maxQuantity?: number;
   showStock?: boolean;
+  regionalState?: string;
   onClose: () => void;
   onPurchaseLogin?: () => void;
   onAddToCart?: (product: Product, quantity?: number) => void;
 }
 
-export function ProductDetailModal({ product, maxQuantity = Math.min(999, product.availableQuantity ?? 0), onClose, onAddToCart, onPurchaseLogin, showStock }: ProductDetailModalProps) {
+const UPDATED_DATE_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
+function formatUpdatedDate(iso?: string): string | null {
+  if (!iso) return null;
+  const timestamp = Date.parse(iso);
+  if (Number.isNaN(timestamp)) return null;
+  return UPDATED_DATE_FORMATTER.format(new Date(timestamp));
+}
+
+export function ProductDetailModal({ product, maxQuantity = Math.min(999, product.availableQuantity ?? 0), onClose, onAddToCart, onPurchaseLogin, showStock, regionalState }: ProductDetailModalProps) {
   const [quantity, setQuantity] = useState("1");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const gallery = product.imagens && product.imagens.length > 0
+    ? product.imagens
+    : [{ url: product.imagemTemporaria, altText: "" }];
+  const safeIndex = activeIndex >= 0 && activeIndex < gallery.length ? activeIndex : 0;
+  const activeImage = gallery[safeIndex];
+  const hasGallery = gallery.length > 1;
+  const updatedLabel = formatUpdatedDate(product.atualizadoEmUtc);
   const amount = Number(quantity);
   const canAdd = validQuantity(amount) && amount <= maxQuantity;
+  const stockStatus = getStockStatus(product.availableQuantity);
+  const stockBadge = stockBadgeLabel(product.availableQuantity);
+  const publiclyOutOfStock = !showStock && product.inStock === false;
+  const limitReached = maxQuantity === 0 && (product.availableQuantity ?? 0) > 0;
+  const stockTextClass = stockStatus === "out"
+    ? "text-red-700"
+    : limitReached || stockStatus === "low"
+      ? "text-amber-800"
+      : stockStatus === "in_stock"
+        ? "text-fern-green"
+        : "text-store-secondary";
 
   return (
     <Modal labelId="modal-product-title" onClose={onClose}>
@@ -41,13 +74,33 @@ export function ProductDetailModal({ product, maxQuantity = Math.min(999, produc
         {/* Modal Image Header */}
         <div className="relative aspect-video w-full shrink-0 bg-amber-50 max-sm:max-h-[33dvh]">
           <Image
-            src={getAssetPath(product.imagemTemporaria)}
-            alt=""
+            src={getAssetPath(activeImage.url)}
+            alt={activeImage.altText ?? ""}
             fill
             sizes="(max-width: 639px) 100vw, 560px"
             className="object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
+          {hasGallery && (
+            <>
+              <button
+                type="button"
+                aria-label="Foto anterior"
+                onClick={() => setActiveIndex((current) => (current - 1 + gallery.length) % gallery.length)}
+                className="touch-target absolute top-1/2 left-3 z-10 -translate-y-1/2 rounded-full bg-white/90 text-sysotto-navy-dark shadow-xs transition-colors hover:bg-white"
+              >
+                <span aria-hidden="true">‹</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Próxima foto"
+                onClick={() => setActiveIndex((current) => (current + 1) % gallery.length)}
+                className="touch-target absolute top-1/2 right-3 z-10 -translate-y-1/2 rounded-full bg-white/90 text-sysotto-navy-dark shadow-xs transition-colors hover:bg-white"
+              >
+                <span aria-hidden="true">›</span>
+              </button>
+            </>
+          )}
           <div className="absolute bottom-4 left-4 right-4 text-white">
             <p className="text-[11px] font-bold tracking-wide text-harvest-gold uppercase">Ficha nutricional</p>
             <h2 id="modal-product-title" className="font-display text-2xl font-bold leading-tight text-white sm:text-3xl">
@@ -59,6 +112,41 @@ export function ProductDetailModal({ product, maxQuantity = Math.min(999, produc
 
         {/* Modal Body */}
         <div role="region" aria-label="Informações da polpa" tabIndex={0} className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-4 focus-visible:-outline-offset-4 sm:p-6">
+          {hasGallery && (
+            <div className="space-y-2">
+              <div
+                role="group"
+                aria-label={`Galeria de fotos de ${product.nome}`}
+                className="flex flex-wrap gap-2"
+              >
+                {gallery.map((img, idx) => (
+                  <button
+                    key={img.assetId ?? img.url}
+                    type="button"
+                    aria-pressed={idx === safeIndex}
+                    aria-label={img.altText ? `Ver foto ${idx + 1}: ${img.altText}` : `Ver foto ${idx + 1} de ${product.nome}`}
+                    onClick={() => setActiveIndex(idx)}
+                    className={`touch-target overflow-hidden rounded-lg border-2 p-0.5 transition-colors ${
+                      idx === safeIndex
+                        ? "border-store-green"
+                        : "border-slate-200 opacity-75 hover:opacity-100"
+                    }`}
+                  >
+                    <Image
+                      src={getAssetPath(img.url)}
+                      alt=""
+                      width={64}
+                      height={48}
+                      className="h-12 w-16 rounded-md object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+              {activeImage.altText && (
+                <p className="text-xs text-store-secondary">{activeImage.altText}</p>
+              )}
+            </div>
+          )}
           {/* Tags */}
           <div className="flex flex-wrap gap-1.5">
             {product.tags.map((tag) => (
@@ -114,14 +202,31 @@ export function ProductDetailModal({ product, maxQuantity = Math.min(999, produc
             </p>
           </div>
           <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[13px] font-bold text-fern-green">Preços regionais disponíveis no carrinho após o login.</p>
+          {updatedLabel && product.atualizadoEmUtc && (
+            <p className="text-xs text-store-secondary">
+              Catálogo atualizado em <time dateTime={product.atualizadoEmUtc}>{updatedLabel}</time>
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-white p-4">
           {showStock && (
+            <div className="flex w-full flex-wrap items-center gap-2">
+              <p className={`text-sm font-semibold ${stockTextClass}`}>
+                {limitReached
+                  ? "Limite atingido no carrinho"
+                  : availabilityLabel(product.availableQuantity)}
+              </p>
+              {stockStatus === "low" && stockBadge && (
+                <span className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-950">
+                  {stockBadge}
+                </span>
+              )}
+            </div>
+          )}
+          {publiclyOutOfStock && (
             <p className="w-full text-sm font-semibold text-store-secondary">
-              {maxQuantity === 0 && (product.availableQuantity ?? 0) > 0
-                ? "Limite atingido no carrinho"
-                : availabilityLabel(product.availableQuantity)}
+              Indisponível no momento
             </p>
           )}
           {onPurchaseLogin ? (
@@ -171,12 +276,20 @@ export function ProductDetailModal({ product, maxQuantity = Math.min(999, produc
           )}
 
           <a
-            href={buildWhatsAppUrl(`Olá! Gostaria de tirar dúvidas sobre ${product.nome}.`)}
+            href={
+              showStock && stockStatus === "out"
+                ? buildRestockWhatsAppUrl(product, regionalState)
+                : buildWhatsAppUrl(`Olá! Gostaria de tirar dúvidas sobre ${product.nome}.`)
+            }
             target="_blank"
             rel="noopener noreferrer"
-            className="touch-target rounded-lg border border-emerald-200 bg-white px-3 py-2 text-sm font-semibold text-emerald-900 transition-colors hover:bg-emerald-50"
+            className={
+              showStock && stockStatus === "out"
+                ? "touch-target rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-bold text-fern-green transition-colors hover:bg-emerald-100"
+                : "touch-target rounded-lg border border-emerald-200 bg-white px-3 py-2 text-sm font-semibold text-emerald-900 transition-colors hover:bg-emerald-50"
+            }
           >
-            WhatsApp
+            {showStock && stockStatus === "out" ? "Consultar reposição" : "WhatsApp"}
           </a>
         </div>
       </div>

@@ -32,6 +32,7 @@ export function Footer({ onOpenAccount, isAuthenticated, portalLoginUrl }: {
               <li><a href="#inicio" className={footerLink}>Início</a></li>
               <li><a href="#produtos" className={footerLink}>Catálogo de 13 Sabores</a></li>
               <li><a href="#sobre" className={footerLink}>Produção e Qualidade</a></li>
+              <li><a href="#atacado" className={footerLink}>Atacado e Expansão</a></li>
               <li>
                 <button type="button" onClick={onOpenAccount} className={footerLink} aria-haspopup="dialog">
                   {isAuthenticated ? "Minha conta" : "Entrar / Cadastrar região"}

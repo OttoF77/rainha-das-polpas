@@ -43,6 +43,12 @@ export interface WhatsAppOrderPayload {
   name?: string;
   deliveryMode?: string;
   location?: string;
+  deliveryAddressLabel?: string;
+  pickup?: {
+    contactName?: string;
+    contactPhone?: string;
+    window?: string;
+  };
   neighborhood?: string;
   paymentMethod?: string;
   notes?: string;
@@ -120,7 +126,15 @@ export function formatWhatsAppOrderMessage(payload: WhatsAppOrderPayload): strin
   const customerLines: string[] = [];
   if (customerName?.trim()) customerLines.push(`Nome: ${customerName.trim()}`);
   if (deliveryMode?.trim()) customerLines.push(`Modalidade: ${deliveryMode.trim()}`);
-  if (location?.trim()) customerLines.push(`Bairro/Endereço: ${location.trim()}`);
+  if (location?.trim()) {
+    const label = payload.deliveryAddressLabel?.trim();
+    customerLines.push(label ? `Destino (${label}): ${location.trim()}` : `Bairro/Endereço: ${location.trim()}`);
+  }
+  if (deliveryMode?.trim() === "Retirada" && payload.pickup) {
+    if (payload.pickup.contactName?.trim()) customerLines.push(`Retirada por: ${payload.pickup.contactName.trim()}`);
+    if (payload.pickup.contactPhone?.trim()) customerLines.push(`Telefone para retirada: ${payload.pickup.contactPhone.trim()}`);
+    if (payload.pickup.window?.trim()) customerLines.push(`Período de retirada: ${payload.pickup.window.trim()}`);
+  }
   if (paymentMethod?.trim()) customerLines.push(`Forma de pagamento: ${paymentMethod.trim()}`);
   if (notes?.trim()) customerLines.push(`Observações: ${notes.trim()}`);
 
@@ -138,4 +152,57 @@ export function buildWhatsAppUrl(message = ""): string {
   const url = `https://wa.me/${WHATSAPP_PHONE}`;
   const sanitized = sanitizeWhatsAppMessage(message);
   return sanitized ? `${url}?text=${encodeURIComponent(sanitized.toWellFormed())}` : url;
+}
+
+/**
+ * Formats a restock inquiry message for an out-of-stock product.
+ */
+export function formatRestockInquiryMessage(
+  product: { nome: string; unidadePadrao: string },
+  state?: string
+): string {
+  const region = state?.trim().toUpperCase();
+  const suffix = region ? ` para entrega em ${region}` : "";
+  return sanitizeWhatsAppMessage(
+    `Olá! Vi que ${product.nome} (${product.unidadePadrao}) está esgotado${suffix}. Quando há previsão de reposição?`
+  );
+}
+
+/**
+ * Builds the official WhatsApp URL for checking restock availability.
+ */
+export function buildRestockWhatsAppUrl(
+  product: { nome: string; unidadePadrao: string },
+  state?: string
+): string {
+  return buildWhatsAppUrl(formatRestockInquiryMessage(product, state));
+}
+
+export interface DeliveryDiscrepancyWhatsAppParams {
+  protocol: string;
+  categoryLabel?: string;
+  affectedItems?: string;
+  notes?: string;
+  referenceId?: string;
+}
+
+/**
+ * Formats a post-delivery discrepancy support message for WhatsApp.
+ */
+export function formatDeliveryDiscrepancyMessage(params: DeliveryDiscrepancyWhatsAppParams): string {
+  const lines: string[] = [
+    `Olá! Preciso de atendimento sobre a entrega do pedido ${params.protocol} da Rainha das Polpas.`,
+  ];
+  if (params.categoryLabel?.trim()) lines.push(`Motivo: ${params.categoryLabel.trim()}`);
+  if (params.affectedItems?.trim()) lines.push(`Itens afetados: ${params.affectedItems.trim()}`);
+  if (params.notes?.trim()) lines.push(`Detalhes: ${params.notes.trim()}`);
+  if (params.referenceId?.trim()) lines.push(`Referência do registro: ${params.referenceId.trim()}`);
+  return sanitizeWhatsAppMessage(lines.join("\n"));
+}
+
+/**
+ * Builds the official WhatsApp URL for following up on a post-delivery discrepancy.
+ */
+export function buildDeliveryDiscrepancyWhatsAppUrl(params: DeliveryDiscrepancyWhatsAppParams): string {
+  return buildWhatsAppUrl(formatDeliveryDiscrepancyMessage(params));
 }

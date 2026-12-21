@@ -1,5 +1,6 @@
-import { PRODUCTS, type Product } from "@/data/products";
+import { PRODUCTS, type Product, type ProductImage } from "@/data/products";
 import type {
+  IndustryCatalogImageDto,
   IndustryCatalogProductDto,
   IndustryCatalogSectionV1,
   PublicLeadCaptureRequestDto,
@@ -7,6 +8,17 @@ import type {
   WhatsAppOrderIntentDto,
   WhatsAppOrderIntentResponseDto,
 } from "@/types/sysotto-contracts";
+
+export interface CatalogMetadata {
+  title?: string;
+  introduction?: string;
+  presentation?: "cards" | "list";
+}
+
+export interface CatalogWithMetadata {
+  products: Product[];
+  metadata?: CatalogMetadata;
+}
 
 export const DEFAULT_SITE_SLUG = "rainhadaspolpas";
 export const DEFAULT_API_TIMEOUT_MS = 3000;
@@ -146,6 +158,80 @@ export async function fetchPublicCatalog(
   }
 }
 
+function isSafeCatalogImageUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+function positiveInt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+export function normalizeCatalogImages(images?: IndustryCatalogImageDto[]): ProductImage[] {
+  if (!Array.isArray(images) || images.length === 0) return [];
+  const seen = new Set<string>();
+  const normalized: ProductImage[] = [];
+
+  for (const img of images) {
+    if (!img || !isSafeCatalogImageUrl(img.url)) continue;
+    const url = img.url.trim();
+    if (seen.has(url)) continue;
+    seen.add(url);
+
+    const assetId = typeof img.assetId === "string" && img.assetId.trim() ? img.assetId.trim() : undefined;
+    const altText = typeof img.altText === "string" && img.altText.trim() ? img.altText.trim() : undefined;
+    const width = positiveInt(img.width);
+    const height = positiveInt(img.height);
+
+    normalized.push({
+      url,
+      ...(assetId ? { assetId } : {}),
+      ...(altText ? { altText } : {}),
+      ...(width ? { width } : {}),
+      ...(height ? { height } : {}),
+    });
+  }
+
+  return normalized;
+}
+
+export function extractCatalogMetadata(section: IndustryCatalogSectionV1): CatalogMetadata | undefined {
+  const title = typeof section.title === "string" && section.title.trim()
+    ? section.title.trim().slice(0, 120)
+    : undefined;
+  const introduction = typeof section.introduction === "string" && section.introduction.trim()
+    ? section.introduction.trim().slice(0, 300)
+    : undefined;
+  const presentation = section.presentation === "cards" || section.presentation === "list"
+    ? section.presentation
+    : undefined;
+
+  if (!title && !introduction && !presentation) {
+    return undefined;
+  }
+
+  return {
+    ...(title ? { title } : {}),
+    ...(introduction ? { introduction } : {}),
+    ...(presentation ? { presentation } : {}),
+  };
+}
+
+function normalizeIsoTimestamp(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || Number.isNaN(Date.parse(trimmed))) return undefined;
+  return trimmed;
+}
+
 /**
  * Merges canonical remote product data with local nutritional metadata.
  */
@@ -182,15 +268,19 @@ export function mergeCatalogWithLocalProducts(
       localByName.get(remote.name.toLowerCase()) ||
       localBySlug.get(remote.productId.toLowerCase());
 
-    const remoteImage =
-      Array.isArray(remote.images) && remote.images.length > 0
-        ? text(remote.images[0]?.url)
-        : undefined;
+    const normalizedImages = normalizeCatalogImages(remote.images);
+    const remoteImage = normalizedImages[0]?.url;
+    const updatedAt = normalizeIsoTimestamp(remote.sourceUpdatedAtUtc);
+    const extraMeta = {
+      ...(normalizedImages.length > 0 ? { imagens: normalizedImages } : {}),
+      ...(updatedAt ? { atualizadoEmUtc: updatedAt } : {}),
+    };
 
     if (match) {
       return {
         ...match,
         ...availability,
+        ...extraMeta,
         nome: remote.name || match.nome,
         descricaoCurta: text(remote.description) || match.descricaoCurta,
         unidadePadrao: text(remote.unitOfMeasure) || match.unidadePadrao,
@@ -208,6 +298,7 @@ export function mergeCatalogWithLocalProducts(
 
     return {
       ...availability,
+      ...extraMeta,
       id: remote.productId,
       slug: generatedSlug || `produto-${remote.productId}`,
       nome: remote.name,
@@ -222,15 +313,14 @@ export function mergeCatalogWithLocalProducts(
 }
 
 /**
- * Returns catalog products with graceful fallback to local dataset.
- * Returns local products immediately if NEXT_PUBLIC_SYSOTTO_API_URL is not set.
+ * Returns catalog products and section metadata with graceful fallback to local dataset.
  */
-export async function getCatalogProducts(
+export async function getCatalogWithMetadata(
   options: { siteSlug?: string; fetchFn?: typeof fetch; timeoutMs?: number; baseUrl?: string } = {}
-): Promise<Product[]> {
+): Promise<CatalogWithMetadata> {
   const baseUrl = options.baseUrl ?? getSysottoApiBaseUrl();
   if (!baseUrl) {
-    return PRODUCTS;
+    return { products: PRODUCTS };
   }
 
   try {
@@ -241,14 +331,32 @@ export async function getCatalogProducts(
       baseUrl
     );
 
-    if (!catalogSection || !Array.isArray(catalogSection.products) || catalogSection.products.length === 0) {
-      return PRODUCTS;
+    if (!catalogSection) {
+      return { products: PRODUCTS };
     }
 
-    return mergeCatalogWithLocalProducts(catalogSection.products, PRODUCTS);
+    const metadata = extractCatalogMetadata(catalogSection);
+    const products = Array.isArray(catalogSection.products) && catalogSection.products.length > 0
+      ? mergeCatalogWithLocalProducts(catalogSection.products, PRODUCTS)
+      : PRODUCTS;
+
+    return {
+      products,
+      ...(metadata ? { metadata } : {}),
+    };
   } catch {
-    return PRODUCTS;
+    return { products: PRODUCTS };
   }
+}
+
+/**
+ * Returns catalog products with graceful fallback to local dataset.
+ * Returns local products immediately if NEXT_PUBLIC_SYSOTTO_API_URL is not set.
+ */
+export async function getCatalogProducts(
+  options: { siteSlug?: string; fetchFn?: typeof fetch; timeoutMs?: number; baseUrl?: string } = {}
+): Promise<Product[]> {
+  return (await getCatalogWithMetadata(options)).products;
 }
 
 /**
@@ -257,9 +365,14 @@ export async function getCatalogProducts(
  */
 export async function capturePublicLead(
   data: PublicLeadCaptureRequestDto,
-  options: { fetchFn?: typeof fetch; timeoutMs?: number } = {}
+  options: {
+    fetchFn?: typeof fetch;
+    timeoutMs?: number;
+    baseUrl?: string;
+    headers?: Record<string, string>;
+  } = {}
 ): Promise<PublicLeadCaptureResponseDto> {
-  const baseUrl = getSysottoApiBaseUrl();
+  const baseUrl = options.baseUrl ?? getSysottoApiBaseUrl();
   if (!baseUrl) {
     return { success: false, message: "Sysotto API não configurada" };
   }
@@ -275,17 +388,20 @@ export async function capturePublicLead(
   try {
     const response = await fetchFn(endpointUrl, {
       method: "POST",
-      headers: createPublicHeaders({ "Content-Type": "application/json" }),
+      headers: createPublicHeaders({
+        ...options.headers,
+        "Content-Type": "application/json",
+      }),
       body: JSON.stringify({ ...data, siteSlug }),
       signal: controller.signal,
     });
 
     if (!response.ok) {
-      return { success: false, message: `Erro HTTP ${response.status}` };
+      return { success: false, status: response.status, message: `Erro HTTP ${response.status}` };
     }
 
     const result = await response.json().catch(() => ({}));
-    return { success: true, ...result };
+    return { success: true, status: response.status, ...result };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erro desconhecido";
     return { success: false, message };
@@ -300,7 +416,12 @@ export async function capturePublicLead(
  */
 export async function recordOrderIntent(
   data: WhatsAppOrderIntentDto,
-  options: { fetchFn?: typeof fetch; timeoutMs?: number; baseUrl?: string } = {}
+  options: {
+    fetchFn?: typeof fetch;
+    timeoutMs?: number;
+    baseUrl?: string;
+    headers?: Record<string, string>;
+  } = {}
 ): Promise<WhatsAppOrderIntentResponseDto> {
   const baseUrl = options.baseUrl ?? getSysottoApiBaseUrl();
   if (!baseUrl) {
@@ -318,7 +439,10 @@ export async function recordOrderIntent(
   try {
     const response = await fetchFn(endpointUrl, {
       method: "POST",
-      headers: createPublicHeaders({ "Content-Type": "application/json" }),
+      headers: createPublicHeaders({
+        ...options.headers,
+        "Content-Type": "application/json",
+      }),
       body: JSON.stringify({ ...data, siteSlug }),
       signal: controller.signal,
     });
